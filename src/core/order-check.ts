@@ -22,9 +22,10 @@ export function placeSprite(g: Grid, o: Placed): Layer {
   return { x: Math.round(ax - s.anchor[0]), y: Math.round(ay - s.anchor[1]), w, h, rgba: data, depth: new Float64Array(0) };
 }
 
-export function drawAll(g: Grid, objects: Placed[], colorOf?: (id: string) => RGB | undefined): Drawn {
+export function drawAll(g: Grid, objects: Placed[], colorKey: (id: string) => string = id => id): Drawn {
   const sorted = [...objects].sort((a, b) => cmp(a.id, b.id)), layers = new Map<string, Layer>(), boxLayers = new Map<string, Layer>();
-  sorted.forEach((o, i) => { const L = drawBoxes(g, o.boxes, colorOf?.(o.id) ?? hue(i)); boxLayers.set(o.id, L); layers.set(o.id, o.sprite ? placeSprite(g, o) : L); });
+  const keys = [...new Set(sorted.map(o => colorKey(o.id)))];
+  sorted.forEach(o => { const L = drawBoxes(g, o.boxes, hue(keys.indexOf(colorKey(o.id)))); boxLayers.set(o.id, L); layers.set(o.id, o.sprite ? placeSprite(g, o) : L); });
   const view = unionRect([...layers.values(), ...boxLayers.values()]);
   return { view, layers, boxLayers, truth: truth(view, [...boxLayers.values()]) };
 }
