@@ -31,6 +31,11 @@ test('예제 마을: 같은 그림의 판정이 바닥 한 칸의 크기에 따�
   for (const [name, foot, T] of [['house', '2x3x1.5', '64x32'], ['wall', '1x3x1.5', '192x96'], ['crate', '1x1x1', '160x80']]) { const r = run('look', pic(name), '--tile', T, '--sprite', join(dir, T), '--footprint', foot); assert.equal(r.status, 0, `${name} ${T}: ${r.out}`); }
 });
 
+test('예제 마을: 검수에서 판정이 바뀌던 크기에서도 합격이에요 (P35 검수 1. 줄인 그림을 못 재는 것은 그림이 틀렸다는 증거가 아니에요)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'village-size2-'));
+  for (const [name, foot, T] of [['crate', '1x1x1', '288x144'], ['crate', '1x1x1', '300x150'], ['crate', '1x1x1', '16x8'], ['wall', '1x3x1.5', '416x208'], ['wall', '1x3x1.5', '500x250']]) { const r = run('look', pic(name), '--tile', T, '--sprite', join(dir, T), '--footprint', foot); assert.equal(r.status, 0, `${name} ${T}: ${r.out}`); }
+});
+
 test('예제 마을: 받은 바닥 무늬는 그대로 쓰면 확인 필요, --mend로 손보면 합격이에요 (P37, P38)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'village-floor-')), raw = run('floor', pic('floor'), '--from', 'square', '--tile', '256x128', '--cover', '5', '--out', join(dir, 'raw')); assert.equal(raw.status, 2, raw.out); assert.match(raw.out, /이음새가 눈에 띄어요/); assert.match(raw.out, /둘레와 다른 얼룩이 1곳/);
   const ok = run('floor', pic('floor'), '--from', 'square', '--tile', '256x128', '--cover', '5', '--mend', '--out', join(dir, 'ok')); assert.equal(ok.status, 0, ok.out);

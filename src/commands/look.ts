@@ -98,7 +98,7 @@ function saveProps(path: string, items: { name: string; file: string; r: LookRes
 interface SpriteMade { sprite: Sprite | null; why?: string; check?: string; notes: string[]; saved?: string; again?: LookResult; /** 높이(칸): 준 값, 줄인 그림에서 두 방법으로 잰 값, props에 저장할 값 */ height?: { given: number | null; side: number | null; top: number | null; saved: number | null } }
 const spriteJson = (m: SpriteMade) => m.sprite ? { file: m.saved, anchor: m.sprite.anchor, width: m.sprite.image.width, height: m.sprite.image.height, scale: m.sprite.scale, cells: m.sprite.cells, boxHeight: m.height, uneven: m.sprite.uneven, dropped: m.sprite.dropped, holes: m.sprite.holes, leftover: m.sprite.leftover, cleared: m.sprite.cleared, backgroundError: m.sprite.backgroundError, ...(m.check ? { check: m.check } : {}) } : { file: null, why: m.why };
 
-/** 준 칸 수와 그림의 두 변이 이만큼 넘게 다르면, 그리고 줄인 그림을 다시 잰 칸 수가 맞춘 값과 이만큼 넘게 다르면 확인 필요 (5%, 임시). 불합격을 내는 데는 쓰지 않아요 */
+/** 준 칸 수와 그림의 두 변이 이만큼 넘게 다르면 확인 필요 (5%, 임시. 전부터 있던 검사예요). 불합격을 내는 데는 쓰지 않아요 */
 const UNEVEN = 0.05;
 /** 두 방법으로 잰 높이가 이만큼(칸) 안으로 같을 때만 잰 값을 믿어요 (다6, 임시) */
 const HEIGHT_AGREE = 0.1;
@@ -109,18 +109,18 @@ const HEIGHT_AGREE = 0.1;
 export function spriteOne(image: Image, r: LookResult, foot: number[], W: number, H: number, zPx: number, holes?: 'empty' | 'keep'): SpriteMade {
   if (r.verdict === '불합격') return { sprite: null, why: '바닥선의 각도가 틀린 그림이에요. --fix 폴더를 함께 적으면 고칠 수 있는 그림은 고친 뒤에 만들어요', notes: [] };
   if (!r.anchor || !r.cells || !r.left || !r.right) return { sprite: null, why: '바닥 변을 잴 수 없어서 몇 배로 줄여야 할지 알 수 없어요. 사람, 나무, 통처럼 세워 두는 그림이면 --kind figure를 붙여 주세요', notes: [] };
-  const s = makeSprite(image, r, foot, W, H, holes), again = lookAt(hard(s.image), W, H, 'floor', zPx), notes: string[] = [], n2 = (v: number) => v.toFixed(2); let check: string | undefined;
+  const s = makeSprite(image, r, foot, W, H, holes), notes: string[] = [], n2 = (v: number) => v.toFixed(2); let check: string | undefined;
+  // 줄인 그림을 세 가지로 다시 재요: 반 넘게 찬 점만, 그대로, 조금이라도 찬 점까지. 가장자리를 어떻게 읽느냐에 따라 못 재는 크기가 달라서예요 (검수 P35)
+  const tries = [hard(s.image), s.image, hard(s.image, 64)].map(im => lookAt(im, W, H, 'floor', zPx)).filter(a => a.left && a.right && a.cells);
+  // 줄여도 각도는 그대로여야 해요. 사람이 알아채는 차이(1.04도)에 두 번 잰 값의 흔들림을 더한 만큼까지는 같은 것으로 봐요
+  const turned = (a: LookResult) => [a.left!.angle - r.left!.angle, a.right!.angle - r.right!.angle].some((d, k) => Math.abs(d) > NOTICEABLE + (r.blur?.[k] ?? 0) + (a.blur?.[k] ?? 0)), again = tries.find(a => !turned(a)) ?? tries[0] ?? null;
   if (s.uneven > UNEVEN) check = `바닥이 ${foot[0]}×${foot[1]}칸이라고 하셨는데, 그림의 두 변은 ${n2(s.cells[0])}×${n2(s.cells[1])}칸 비율이에요. 칸 수를 잘못 적었거나 모양이 다른 그림이에요`;
-  else if (!again.left || !again.right || !again.cells) check = `줄인 그림(${s.image.width}×${s.image.height}px)에서는 바닥 변을 다시 재지 못했어요. 눈으로 봐 주세요`;
-  else {
-    // 줄여도 각도는 그대로여야 해요. 사람이 알아채는 차이(1.04도)에 두 번 잰 값의 흔들림을 더한 만큼까지는 같은 것으로 봐요
-    const turned = [again.left.angle - r.left.angle, again.right.angle - r.right.angle].some((d, k) => Math.abs(d) > NOTICEABLE + (r.blur?.[k] ?? 0) + (again.blur?.[k] ?? 0));
-    if (turned) check = `줄인 그림의 바닥선이 원본과 달라졌어요 (왼쪽 ${n2(r.left.angle)}도 → ${n2(again.left.angle)}도, 오른쪽 ${n2(r.right.angle)}도 → ${n2(again.right.angle)}도)`;
-    else if (again.cells.some((c, k) => Math.abs(c - s.cells[k]) / s.cells[k] > UNEVEN)) check = `줄인 그림의 바닥이 ${again.cells.map(n2).join('×')}칸으로 재져요. 맞춘 크기 ${s.cells.map(n2).join('×')}칸과 5% 넘게 달라요`;
-  }
+  // 세 가지로 재서 모두 원본과 다를 때만 달라졌다고 봐요. 못 잰 것은 틀렸다는 증거가 아니라서 알림만 해요. 그래야 같은 그림의 판정이 바닥 한 칸의 크기에 따라 바뀌지 않아요
+  else if (again && turned(again)) check = `줄인 그림의 바닥선이 원본과 달라졌어요 (왼쪽 ${n2(r.left.angle)}도 → ${n2(again.left!.angle)}도, 오른쪽 ${n2(r.right.angle)}도 → ${n2(again.right!.angle)}도)`;
   // 배경을 색으로 뺐을 때만: 준 높이로 셈한 키보다 많이 낮으면 배경과 비슷한 위쪽이 지워졌을 수 있어요 (10%는 임시, 검수 P31)
   const tall = foot[2] ? (foot[0] + foot[1]) * H / 2 + foot[2] * zPx : 0; if (!check && r.background === 'removed' && s.anchor[1] < tall * 0.9) check = `만든 그림의 키가 ${s.anchor[1]}px로, 높이 ${foot[2]}칸이면 나와야 할 ${Math.round(tall)}px보다 낮아요. 배경과 비슷한 색인 위쪽이 지워졌을 수 있어요. 뾰족한 지붕이라 원래 낮은 거면 괜찮아요`;
-  if (check) notes.push(`확인 필요: ${check}`); else notes.push(`다시 재니 ${n2(again.left!.angle)}도, ${n2(again.right!.angle)}도, 바닥 ${again.cells!.map(n2).join('×')}칸이에요`);
+  if (check) notes.push(`확인 필요: ${check}`); else if (again) notes.push(`다시 재니 ${n2(again.left!.angle)}도, ${n2(again.right!.angle)}도, 바닥 ${again.cells!.map(n2).join('×')}칸이에요`);
+  else notes.push(`알림: 줄인 그림(${s.image.width}×${s.image.height}px)에서는 바닥 변을 다시 재지 못했어요. 판정은 원본에서 잰 값이에요. 그림이 작거나 모서리가 둥글면 못 재요`);
   // 준 칸 수와의 차이는 칸으로 적어요. 픽셀로는 바닥 한 칸이 클수록 커 보여서, 판정이 아니라 알림이에요
   const far = Math.max(...s.cells.map((c, k) => Math.abs(c - foot[k]))); if (!check && far * W / 2 >= 1) notes.push(`알림: 그림의 바닥은 ${s.cells.map(n2).join('×')}칸 비율이에요. 준 ${foot[0]}×${foot[1]}칸과 가장 큰 차이가 ${n2(far)}칸(이 크기에서 ${Math.round(far * W / 2)}px)이에요. 5%(임시) 안이라 그대로 맞췄어요`);
   // 높이는 줄인 뒤의 칸으로 말해요. 준 값이 있으면 그 값을 저장하고, 잰 값은 견줘 보라고 알려요 (검수 P36)
@@ -133,7 +133,7 @@ export function spriteOne(image: Image, r: LookResult, foot: number[], W: number
   notes.push(...cleanupNotes(s));
   if (s.scale > 1) notes.push(`알림: 원본이 작아서 ${s.scale.toFixed(2)}배로 키웠어요. 흐려 보일 수 있어요`);
   // 다시 잰 기준점이 아니라 원본에서 잰 기준점을 옮긴 값을 써요
-  return { sprite: s, check, notes, height, again: { ...(again.cells ? again : r), anchor: s.anchor, verdict: '합격' } };
+  return { sprite: s, check, notes, height, again: { ...(again ?? r), anchor: s.anchor, verdict: '합격' } };
 }
 
 /** 구멍, 배경 빼기, 남은 배경색에 대한 알림. 물체와 세워 두는 그림이 함께 써요 */
