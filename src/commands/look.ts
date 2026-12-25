@@ -1,5 +1,5 @@
 // mareumo look 그림.png... --tile 64x32 --out 폴더 --fix 폴더
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { naturalZPx, pitchOf, slopeOf } from '../core/coords.ts';
 import { lookAt, NOTICEABLE, type LookResult } from '../core/look.ts';
@@ -86,6 +86,9 @@ const heightText = (r: LookResult, zPx: number): string => {
   return r.heights?.side ? `. 높이는 옆 모서리로 재면 ${n(r.heights.side)}칸, 가장 높은 점으로 재면 ${n(r.heights.top)}칸으로 달라서 비워 뒀어요. 직접 적어 주세요` : `. 높이는 잴 수 없어서 직접 적어야 해요${r.heights ? ` (가장 높은 점까지는 ${n(r.heights.top)}칸)` : ''}`;
 };
 
+/** 정말 같은 파일인지. 이름의 대소문자만 다른 두 파일은 리눅스에서는 다른 파일이라, 이름이 아니라 파일 번호로 견줘요 */
+function sameFile(a: string, b: string): boolean { try { const x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true }); return x.dev === y.dev && x.ino === y.ino; } catch { return false; } }
+
 /** 상자들을 모두 두른 크기 [가로, 세로, 높이](칸). 높이를 비워 둔 상자가 있으면 높이는 null이에요. 모양이 틀렸으면 null */
 function extent(boxes: any): (number | null)[] | null {
   if (!Array.isArray(boxes) || !boxes.length || !boxes.every(b => Array.isArray(b?.from) && Array.isArray(b?.size) && [0, 1].every(a => Number.isFinite(b.from[a]) && Number.isFinite(b.size[a])))) return null;
@@ -101,14 +104,17 @@ function saveProps(path: string, items: { name: string; file: string; r: LookRes
     if (!r.anchor || !r.cells || r.verdict === '불합격') { skipped.push(`${name}(${r.verdict})`); continue; }
     const anchor = r.anchor.map(v => +v.toFixed(1)), box = size ?? [n2(r.cells[0]), n2(r.cells[1]), r.height ? n2(r.height / zPx) : null];
     // 방금 다시 쓴 파일을 가리키는 항목은 이름이 달라도(손으로 바꿨어도) 기준점을 새 그림의 값으로 고쳐요. 안 그러면 PNG와 물체 정보가 말없이 어긋나요 (검수 2)
-    const same = fresh ? Object.keys(old.props).filter(k => typeof old.props[k]?.file === 'string' && real(resolve(dirname(resolve(path)), old.props[k].file)) === real(file)) : [];
+    const same = fresh ? Object.keys(old.props).filter(k => typeof old.props[k]?.file === 'string' && sameFile(resolve(dirname(resolve(path)), old.props[k].file), file)) : [];
     if (same.length) {
       for (const key of same) {
-        const was = old.props[key]; if (JSON.stringify(was.anchor) !== JSON.stringify(anchor)) { moved.push(`${key}의 기준점을 [${Array.isArray(was.anchor) ? was.anchor.join(', ') : '없음'}] → [${anchor.join(', ')}]로 고쳤어요`); was.anchor = [...anchor]; }
+        const was = old.props[key];
         // 상자는 손으로 고쳤을 수 있어서 덮어쓰지 않고, 전체를 두른 크기만 견줘요. 그림의 배율을 정하는 값(가로, 세로, 세워 두는 그림의 키)이 적어 준 것과 다르면 확인 필요예요
         const have = extent(was.boxes), wide = !have || [0, 1].some(a => Math.abs(have[a]! - box[a]!) > 1e-6), high = !!have && have[2] !== null && box[2] !== null && Math.abs(have[2] - box[2]) > 1e-6, shown = have ? have.map(v => (v === null ? '?' : +v.toFixed(3))).join('×') : '모름';
-        const said = `${path}의 "${key}" 상자(${shown}칸)가 이번 그림의 상자 ${box.map(v => v ?? '?').join('×')}칸과 달라요. 상자는 손대지 않았어요`;
-        if (size && (wide || (tall && high))) differ.set(name, `${said}. --footprint를 저장된 값에 맞추거나, 상자를 고치거나 그 항목을 지우고 다시 돌려 주세요`); else if (wide || high) notes.push(`알림: ${said}`);
+        // 같은 그림을 다른 상자로 함께 쓰는 항목은 손으로 맞춘 기준점일 수 있어요. 이름도 상자 크기도 다르고 항목이 여럿이면 기준점을 두고 알려요
+        const keep = !!size && wide && key !== name && same.length > 1;
+        if (!keep && JSON.stringify(was.anchor) !== JSON.stringify(anchor)) { moved.push(`${key}의 기준점을 [${Array.isArray(was.anchor) ? was.anchor.join(', ') : '없음'}] → [${anchor.join(', ')}]로 고쳤어요`); was.anchor = [...anchor]; }
+        const said = `${path}의 "${key}" 상자(${shown}칸)가 이번 그림의 상자 ${box.map(v => v ?? '?').join('×')}칸과 달라요. 상자${keep ? '와 기준점' : ''}은 손대지 않았어요`;
+        if (size && (wide || (tall && high))) differ.set(name, [...(differ.has(name) ? [differ.get(name)] : []), `${said}. --footprint를 저장된 값에 맞추거나, 상자를 고치거나 그 항목을 지우고 다시 돌려 주세요`].join(' ')); else if (wide || high) notes.push(`알림: ${said}`);
       }
       continue;
     }

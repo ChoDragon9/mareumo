@@ -65,6 +65,15 @@ test('검수2 높이를 빼고 적은 뒤 손으로 채운 높이는 다시 돌�
   const fix = () => lookCommand([squashed], null, { tile: '64x32', fix: join(dir, 'f'), save: fixed }); const first = fix(); assert.ok(first.files.some(f => f.endsWith(join('f', 'low.png'))), first.text.join('\n')); const anchor = readProps(fixed).low.anchor; const q = JSON.parse(readFileSync(fixed, 'utf8')); q.props.low.anchor = [0, 0]; writeFileSync(fixed, JSON.stringify(q)); fix(); assert.deepEqual(readProps(fixed).low.anchor, anchor);
 });
 
+test('검수2 틀린 예: 대소문자만 다른 다른 파일의 항목은 안 건드리고, 같은 그림을 다른 상자로 쓰는 항목은 기준점을 둬요', () => {
+  const dir = tmp(), file = join(dir, 'box.png'), save = join(dir, 'props.json'), sprite = join(dir, 'img'); writePng(file, over(shot(boxFaces(0, 0, 0, 1, 2, 1), { size: 200 }, { pad: 40 }).img, [0, 250, 10]));
+  const run = () => lookCommand([file], null, { tile: '64x32', sprite, save, footprint: '1x2x1' }); run(); const made = readProps(save).box, edit = (f: (p: any) => void) => { const p = JSON.parse(readFileSync(save, 'utf8')); f(p.props); writeFileSync(save, JSON.stringify(p)); };
+  edit(p => { p.small = { file: made.file, anchor: [10, 20], boxes: [{ from: [0, 0, 0], size: [0.5, 0.5, 1] }] }; p.wide = { file: made.file, anchor: [11, 21], boxes: [{ from: [0, 0, 0], size: [3, 3, 1] }] }; });
+  const r = run(); assert.equal(r.verdict, '확인 필요'); assert.deepEqual(readProps(save).small.anchor, [10, 20]); assert.deepEqual(readProps(save).wide.anchor, [11, 21]); assert.match(r.text[0], /"small".*"wide"/);
+  // 리눅스처럼 대소문자를 가리는 곳: BOX.png는 box.png와 다른 파일이에요. 가리지 않는 곳에서는 같은 파일이라 이 검사를 건너뛰어요
+  const upper = join(sprite, 'BOX.png'); if (!existsSync(upper)) { writeFileSync(upper, readFileSync(join(sprite, 'box.png'))); edit(p => { for (const k of Object.keys(p)) delete p[k]; p.Big = { file: join('img', 'BOX.png'), anchor: [7, 7], boxes: made.boxes }; }); run(); assert.deepEqual(readProps(save).Big.anchor, [7, 7]); assert.deepEqual(readProps(save).box.anchor, made.anchor); }
+});
+
 test('검수3 --feet의 네 쪽 경계를 하나씩', () => {
   const dir = tmp(), file = man(dir), look = (feet: string) => lookCommand([file], null, { kind: 'figure', tile: '64x32', feet }), [x0, y0, x1, y1] = (look('300,560').json as any).images[0].box;
   for (const [name, feet] of [['왼쪽', `${x0 - 1},560`], ['오른쪽', `${x1 + 1},560`], ['아래', `300,${y1 + 1}`], ['위', `300,${y0}`]]) assert.equal(look(feet).verdict, '확인 필요', `${name} ${feet}`);
@@ -111,7 +120,8 @@ test('검수10 World.from과 put은 틀린 투명도를 조용히 받지 않아�
   // 안 쓰겠다는 뜻의 null과 undefined, 폴더 이름이 아예 다른 같은 파일 이름은 그대로 받아요
   assert.doesNotThrow(() => new World().put({ id: 'a', at: [0, 0, 0], boxes: [box], image: null as any }));
   assert.doesNotThrow(() => World.from(sc, null, { images: { 'img/집.png': undefined as any } })); assert.doesNotThrow(() => World.from(sc, null, { images: { '겨울/집.png': ok } }));
-  assert.throws(() => World.from(sc, null, { images: { './집.png': ok } }), /img\/집\.png/);
+  assert.throws(() => World.from(sc, null, { images: { './집.png': ok } }), /img\/집\.png/); assert.throws(() => World.from(sc, null, { images: { 'assets/img/집.png': ok } }), /img\/집\.png/);
+  assert.doesNotThrow(() => World.from({ objects: [{ ...sc.objects[0], sprite: { file: '집.png', anchor: [2, 4] as [number, number] } }] }, null, { images: { '겨울/집.png': ok } }));
 });
 
 test('검수11 --walker의 키 막대까지 넣어 밑그림의 크기를 정하고, 터무니없으면 만들지 않아요', () => {

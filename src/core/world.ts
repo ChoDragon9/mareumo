@@ -72,9 +72,9 @@ export class World {
       if (im && !anchor) throw new Error(`물체 "${o.id}"의 그림 "${file}"에 anchor가 없어서 투명도를 놓을 자리를 알 수 없어요`);
       w.put({ id: o.id, at: o.at, boxes: (o.boxes ?? p?.boxes)!, ...(solid === undefined ? {} : { solid }), ...(file === undefined ? {} : { file }), ...(anchor === undefined ? {} : { anchor }), ...(im ? { image: { width: im.width, height: im.height, alpha: im.alpha, anchor: anchor! } } : {}) });
     }
-    // 폴더를 빼거나 더 붙여 적으면 그 물체는 말없이 상자로 재요. 한쪽이 다른 쪽의 끝부분이면 알려요. 그 밖의 안 쓰는 그림은 그냥 둬요 (검수 10)
+    // 폴더를 빼거나 더 붙여 적으면 그 물체는 말없이 상자로 재요. 폴더를 뺐거나, 폴더가 있는 이름에 앞을 더 붙였으면 알려요. 그 밖의 안 쓰는 그림은 그냥 둬요 (검수 10)
     const parts = (path: string) => `/${path.replace(/\\/g, '/').replace(/^(\.\/)+/, '')}`.toLowerCase();
-    for (const name of Object.keys(images)) if (!used.has(name) && images[name] !== undefined) { const a = parts(name), near = [...missing].find(file => { const b = parts(file); return a.endsWith(b) || b.endsWith(a); }); if (near !== undefined) throw new Error(`images의 이름 "${name}"은(는) 물체가 부르는 "${near}"과(와) 달라요. 이름은 물체 정보의 file과 똑같이 적어 주세요`); }
+    for (const name of Object.keys(images)) if (!used.has(name) && images[name] !== undefined) { const a = parts(name), near = [...missing].find(file => { const b = parts(file); return b.endsWith(a) || (b.indexOf('/', 1) > 0 && a.endsWith(b)); }); if (near !== undefined) throw new Error(`images의 이름 "${name}"은(는) 물체가 부르는 "${near}"과(와) 달라요. 이름은 물체 정보의 file과 똑같이 적어 주세요`); }
     return w;
   }
 
