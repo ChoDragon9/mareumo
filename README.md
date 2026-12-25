@@ -32,6 +32,8 @@ node bin/mareumo.js order 예제/방.json --out 결과
 | Tiled 지도의 순서를 고쳐 새 지도로 저장하기 | `mareumo order 지도.tmj --out 폴더` |
 | 게임에 넣을 파일 꺼내기 | `mareumo game --out 폴더` |
 
+게임을 만드는 단계마다 무엇을 돌리는지는 [비서_안내.md](비서_안내.md)에 있어요.
+
 모든 명령에 `--json`을 붙이면 글 대신 JSON을 찍어요. 명령마다 자세한 말은 `mareumo 명령 --help`에 있어요.
 
 **종료 코드:** 합격 0, 불합격 1, 확인 필요 2, 입력 오류나 판정 못 함 3.
@@ -80,6 +82,7 @@ world.put({ id: 'hero', at: [2.25, 2.25, 0], anchor: [24, 60],
 // 매 화면마다
 const [dx, dy] = walkDirection('diamond', keyX, keyY);  // 방향키 → 바닥 방향
 world.walk('hero', dx * speed * dt, dy * speed * dt);   // 벽에 막히고 미끄러져요
+for (const id of world.ids()) sprites[id].setAlpha(1);  // 지난 화면에서 흐리게 한 것을 먼저 되돌려요
 world.order().order.forEach((id, i) => {
   const { x, y } = world.drawAt(id);                    // 그림의 왼쪽 위
   sprites[id].setOrigin(0, 0).setPosition(x, y).setDepth(i);
