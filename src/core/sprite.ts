@@ -10,14 +10,31 @@ export interface Sprite {
   /** 가로 칸과 세로 칸으로 따로 잰 배율의 차이 (0.05면 5%) */
   uneven: number;
   dropped: Dropped[];
+  /** 물체 속에 갇힌 배경색 자리와, 비웠는지 (다10의 5) */
+  holes: { spots: Dropped[]; emptied: boolean };
   /** 배경을 뺀 그림을 같은 배경색 위에 다시 얹었을 때 가장자리가 원본과 다른 정도 (0~255, 채널 평균) */
   backgroundError: number | null;
 }
 
+/** 진한 배경색으로 볼 색값의 차이와, 물체 속 배경색으로 볼 차이 (둘 다 임시) */
+const VIVID = 100, HOLE_TOLERANCE = 16;
+
 /** 바닥 크기 footprint(칸)에 맞춘 그림을 만들어요. r은 이 그림을 잰 결과(기준점과 칸 수가 있어야 해요) */
-export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: number, H: number): Sprite {
+export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: number, H: number, holes?: 'empty' | 'keep'): Sprite {
   const { width: w, height: h, data } = img; let [ax, ay] = r.anchor!, armL = r.cells![0] * W / 2, armR = r.cells![1] * W / 2; const fit = () => (footprint[0] + footprint[1]) * W / 2 / (armL + armR); let scale = fit();
   const { mask, color } = cleanMask(img), on = mask.on;
+
+  // 물체 속에 갇힌 배경색: 뚫린 곳인지 칠한 곳인지 계산으로는 몰라요. 물체에 잘 안 쓰는 진한 색이면 비우고, 아니면 둬요
+  const found: Sprite['holes'] = { spots: [], emptied: false };
+  if (color) {
+    found.emptied = holes ? holes === 'empty' : Math.max(...color) - Math.min(...color) >= VIVID; const like = (i: number) => on[i] === 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - color[k]) <= HOLE_TOLERANCE), seen = new Uint8Array(w * h), least = Math.max(16, ((armL + armR) / 128) ** 2);
+    for (let s = 0; s < w * h; s++) {
+      if (seen[s] || !like(s)) continue; const all = [s]; seen[s] = 1; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+      for (let n = 0; n < all.length; n++) { const i = all[n], x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && like(j)) { seen[j] = 1; all.push(j); } }
+      if (all.length < least) continue; found.spots.push({ at: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], pixels: all.length }); if (found.emptied) for (const i of all) on[i] = 0;
+    }
+    found.spots.sort((a, b) => b.pixels - a.pixels);
+  }
 
   // 이어진 덩어리로 나눠서, 가장 큰 것이 아니면서 상자의 화면 윤곽 밖에 있는 것을 빼요
   const label = new Int32Array(w * h), parts: { n: number; x0: number; y0: number; x1: number; y1: number; inside: boolean }[] = [{ n: 0, x0: 0, y0: 0, x1: 0, y1: 0, inside: false }], roof = topOf(on, w);
@@ -44,7 +61,7 @@ export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: n
   // 기준점이 정수 픽셀에 오도록 옮겨서 줄여요. 그래야 게임에서 반 픽셀씩 흐려지지 않아요
   let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (cut.data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   const ox = Math.max(0, Math.ceil((ax - x0) * scale - 1e-6)), oy = Math.max(0, Math.ceil((ay - y0) * scale - 1e-6)), W2 = Math.max(1, ox + Math.ceil((x1 - ax) * scale - 1e-6)), H2 = Math.max(1, oy + Math.max(0, Math.ceil((y1 - ay) * scale - 1e-6)));
-  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, backgroundError });
+  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, holes: found, backgroundError });
 }
 
 function topOf(on: Uint8Array, w: number): number { const i = on.indexOf(1); return i < 0 ? 0 : (i / w) | 0; }
@@ -52,15 +69,18 @@ function grow(on: Uint8Array, w: number, h: number, r: number): Uint8Array { let
 
 /** 가장자리의 점은 물체 색과 배경색이 섞여 있어요. 배경색에서 같은 쪽으로 가장 멀리 있는 둘레의 점을 물체 색으로 보고, 얼마나 섞였는지 구해서 배경색을 덜어 내요. */
 function unmix(img: Pixels, on: Uint8Array, B: number[], band: number): Pixels {
-  const { width: w, height: h, data } = img, out = { width: w, height: h, data: new Uint8Array(w * h * 4) }, off = on.map(v => 1 - v) as Uint8Array, rim = grow(off, w, h, band), near = grow(on, w, h, 1), R = band + 1;
+  const { width: w, height: h, data } = img, out = { width: w, height: h, data: new Uint8Array(w * h * 4) }, off = on.map(v => 1 - v) as Uint8Array, rim = grow(off, w, h, band), near = grow(on, w, h, 1), R = band + 1, mean = (B[0] + B[1] + B[2]) / 3, hue = B.map(v => v - mean), strong = Math.hypot(...hue), vivid = Math.max(...B) - Math.min(...B) >= VIVID, tint = (r: number, g: number, b: number) => (r * hue[0] + g * hue[1] + b * hue[2]) / strong;
   for (let i = 0; i < w * h; i++) {
     if (!near[i]) continue; const o = i * 4; if (on[i] && !rim[i]) { out.data.set([data[o], data[o + 1], data[o + 2], 255], o); continue; }
     const d0 = data[o] - B[0], d1 = data[o + 1] - B[1], d2 = data[o + 2] - B[2], len = Math.hypot(d0, d1, d2); if (len < 3) continue;
-    const x = i % w, y = (i / w) | 0, like = len < 40 ? 0.9 : 0.97; let far = len;
-    for (let Y = Math.max(0, y - R); Y <= Math.min(h - 1, y + R); Y++) for (let X = Math.max(0, x - R); X <= Math.min(w - 1, x + R); X++) { const j = Y * w + X; if (!on[j]) continue; const q = j * 4, e0 = data[q] - B[0], e1 = data[q + 1] - B[1], e2 = data[q + 2] - B[2], dot = (e0 * d0 + e1 * d1 + e2 * d2) / len; if (dot > far && dot >= like * Math.hypot(e0, e1, e2)) far = dot; }
+    const x = i % w, y = (i / w) | 0, like = len < 40 ? 0.9 : 0.97; let far = len, inner = 0, count = 0;
+    for (let Y = Math.max(0, y - R); Y <= Math.min(h - 1, y + R); Y++) for (let X = Math.max(0, x - R); X <= Math.min(w - 1, x + R); X++) { const j = Y * w + X; if (!on[j]) continue; const q = j * 4, e0 = data[q] - B[0], e1 = data[q + 1] - B[1], e2 = data[q + 2] - B[2]; if (vivid && !rim[j]) { inner += tint(data[q], data[q + 1], data[q + 2]); count++; } const dot = (e0 * d0 + e1 * d1 + e2 * d2) / len; if (dot > far && dot >= like * Math.hypot(e0, e1, e2)) far = dot; }
     let a = len / far; if (a > 0.93) a = 1; if (a < 0.02) continue;
     // 배경 위에 다시 얹으면 원본과 같아지도록 색을 되돌려요
-    for (let k = 0; k < 3; k++) out.data[o + k] = Math.round(Math.min(255, Math.max(0, (data[o + k] - (1 - a) * B[k]) / a))); out.data[o + 3] = Math.round(a * 255);
+    const c = [0, 1, 2].map(k => (data[o + k] - (1 - a) * B[k]) / a);
+    // JPEG는 색을 뭉개서 배경색이 물체 안쪽까지 배어들어요. 안쪽보다 배경색 쪽으로 치우친 만큼 덜어 내요
+    if (count) { const over = tint(c[0], c[1], c[2]) - inner / count; if (over > 0) for (let k = 0; k < 3; k++) c[k] -= over * hue[k] / strong; }
+    for (let k = 0; k < 3; k++) out.data[o + k] = Math.round(Math.min(255, Math.max(0, c[k]))); out.data[o + 3] = Math.round(a * 255);
   }
   return out;
 }

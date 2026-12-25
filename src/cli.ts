@@ -1,6 +1,7 @@
 import { gameCommand } from './commands/game.ts';
 import { guideCommand } from './commands/guide.ts';
 import { lookCommand } from './commands/look.ts';
+import { mapCommand } from './commands/map.ts';
 import { orderCommand } from './commands/order.ts';
 import { TooBig } from './core/order-check.ts';
 import { InputError } from './io/scene.ts';
@@ -11,8 +12,10 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 쓰는 법
   mareumo order <장면.json> [--out 폴더] [--json]
       물체들의 앞뒤 순서를 풀고, 못 푸는 배치와 흔한 정렬이 틀리는 곳을 알려요
+  mareumo map <장면.json> [--out 폴더] [--json]
+      시작에서 목표까지 갈 수 있는지, 사람이 끼는 틈과 가려지는 자리가 어디인지 알려요
   mareumo look <그림.png...> [--tile 64x32 | --scene 장면.json] [--kind object|floor] [--fix 폴더] [--save props.json]
-      [--sprite 폴더 --footprint 2x3x1.5]
+      [--sprite 폴더 --footprint 2x3x1.5 [--holes empty|keep]]
       받은 그림이 바닥 격자의 각도에 맞는지 재고, 기준점과 칸 수를 알려요. --fix는 고칠 수 있는 그림을 고쳐 저장하고,
       --save는 잰 값을 장면에서 불러 쓸 수 있게 저장해요
       --sprite는 배경을 빼고, 준 칸 수에 맞게 줄이고, 여백을 자른 게임용 그림을 만들어요
@@ -30,7 +33,8 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 type Command = (files: string[], out: string | null, opts: Record<string, string>) => Outcome;
 const COMMANDS: Record<string, { run: Command; needs: string; options: string[]; many?: boolean }> = {
   order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일', options: [] },
-  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint'], many: true },
+  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes'], many: true },
+  map: { run: ([f], o) => mapCommand(f, o), needs: '장면 파일', options: [] },
   guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile'] },
   game: { run: (_, o) => gameCommand(o), needs: '', options: [] },
 };

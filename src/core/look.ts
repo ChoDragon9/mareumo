@@ -40,6 +40,8 @@ export interface LookResult {
   oneSided?: boolean;
   /** 그림의 끝에 닿은 변 */
   touches: ('왼쪽' | '오른쪽' | '위' | '아래')[];
+  /** 네 변에 모두 닿아서 여백을 잘라 낸 그림으로 봤는가 */
+  tight?: boolean;
   /** 마주 보는 변이 나란하지 않은 정도 (다5, 알림) */
   notParallel?: number;
   fix?: { kind: 'scaleY'; by: number } | { kind: 'rotate'; degrees: number };
@@ -172,7 +174,7 @@ function stripShadow(img: Pixels, mask: Mask, background: 'transparent' | 'remov
   const { width: w, height: h, data } = img, on = new Uint8Array(mask.on), corner = rimColor(img), light = Math.max(...corner), neutral = background === 'removed' && light - Math.min(...corner) < 40;
   const like = (i: number): boolean => {
     if (background === 'transparent') return data[i * 4 + 3] < SOLID;
-    const r = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) / light; return r > 0.2 && r < 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - corner[k] * r) <= tolerance);
+    const r = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) / light; return r > 0.2 && r < 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - corner[k] * r) <= tolerance + (neutral ? 0 : 30 * (1 - r)));
   };
   // 물체 바깥에서 이어진 것만 빼요. 물체 안의 반투명한 점이나 어두운 점은 그대로 둬요
   const stack: number[] = []; for (let i = 0; i < w * h; i++) if (on[i] && like(i)) { const x = i % w; if (!x || x === w - 1 || i < w || i >= w * (h - 1) || !mask.on[i - 1] || !mask.on[i + 1] || !mask.on[i - w] || !mask.on[i + w]) { on[i] = 0; stack.push(i); } }
@@ -201,7 +203,9 @@ function measure(img: Pixels, mask: Mask, background: LookResult['background'], 
   if (typeof vee === 'string') {
     const one = findOneEdge(bottom, t); if (!one) return cannot(vee);
     const angle = Math.abs(Math.atan(one.line.k) * DEG), l = one.line, off = Math.abs(angle - theta), edge: Edge = { angle, length: lengthOf(l), from: [l.from + 0.5, l.k * l.from + l.c], to: [l.to + 0.5, l.k * l.to + l.c] }, where = one.side === 'left' ? '왼쪽' : '오른쪽';
-    return { verdict: off > OTHER_GRID ? '불합격' : '확인 필요', reason: `${where} 바닥 변만 잴 수 있었어요. ${angle.toFixed(2)}도예요 (맞는 값 ${theta.toFixed(2)}도)${off > NOTICEABLE ? '' : '. 잰 쪽은 맞지만 다른 쪽은 눈으로 봐 주세요'}`, theta, background, touches, oneSided: true, [one.side]: edge };
+    // 짧은 변 하나만으로는 조금만 흔들려도 각도가 달라져서, 두 배로 길고 고를 때만 틀렸다고 해요 (검수 P27)
+    const sure = lengthOf(l) >= 2 * LONG * t && off - blurOf(bottom, l) > OTHER_GRID;
+    return { verdict: sure ? '불합격' : '확인 필요', reason: `${where} 바닥 변만 잴 수 있었어요. ${angle.toFixed(2)}도예요 (맞는 값 ${theta.toFixed(2)}도)${off <= NOTICEABLE ? '. 잰 쪽은 맞지만 다른 쪽은 눈으로 봐 주세요' : !sure && off > OTHER_GRID ? '. 변이 짧아서 틀렸다고 잘라 말할 수 없어요' : ''}`, theta, background, touches, oneSided: true, [one.side]: edge };
   }
 
   const a = Math.atan(vee.left.k) * DEG, b = -Math.atan(vee.right.k) * DEG, at = (l: Line, p: number): [number, number] => [p + 0.5, l.k * p + l.c];
@@ -224,7 +228,9 @@ function measure(img: Pixels, mask: Mask, background: LookResult['background'], 
   const surely = Math.max(Math.abs(a - theta) - vee.blur[0], Math.abs(b - theta) - vee.blur[1]);
   if (surely > OTHER_GRID) { res.verdict = '불합격'; res.reason = say; } else if (off > OTHER_GRID) { res.verdict = '확인 필요'; res.reason = `${say}. 가장자리가 울퉁불퉁하고 변이 짧아서 틀렸다고 잘라 말할 수 없어요`; } else if (off > NOTICEABLE) { res.verdict = '확인 필요'; res.reason = say; } else res.reason = say;
   if (off > NOTICEABLE) explain(res, a, b, theta, W, H, vl, vr, gapA, gapB);
-  if (touches.length && kind !== 'floor' && res.verdict === '합격') { res.verdict = '확인 필요'; res.reason = `각도는 맞지만 물체가 그림의 ${touches.join(', ')} 끝에 닿아 있어요. 잘린 그림인지 봐 주세요`; }
+  // 네 변에 모두 바짝 닿은 그림은 여백을 잘라 낸 보통 게임 그림이에요 (다8, 임시)
+  const tight = roof <= 2 && h - Math.max(...cols.map(x => bottom[x])) <= 2 && cols[0] <= 2 && w - 1 - cols[cols.length - 1] <= 2; if (tight) res.tight = true;
+  if (touches.length && !tight && kind !== 'floor' && res.verdict === '합격') { res.verdict = '확인 필요'; res.reason = `각도는 맞지만 물체가 그림의 ${touches.join(', ')} 끝에 닿아 있어요. 잘린 그림인지 봐 주세요`; }
   return res;
 }
 

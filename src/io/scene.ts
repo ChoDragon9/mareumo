@@ -21,14 +21,14 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isVec = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every(isNum);
 const show = (v: unknown): string => { const s = JSON.stringify(v); return s === undefined ? '없음' : s.length > 60 ? s.slice(0, 57) + '...' : s; };
 
-export function loadScene(file: string): Scene {
+export function loadScene(file: string, allowEmpty = false): Scene {
   let text: string, raw: any;
   try { text = readFileSync(file, 'utf8'); } catch (e: any) { throw new InputError([e.code === 'ENOENT' ? `장면 파일이 없어요: ${file}` : `장면 파일을 읽지 못했어요: ${file} (${e.code ?? e.message})`]); }
   try { raw = JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e: any) { throw new InputError([`장면 파일이 올바른 JSON이 아니에요: ${e.message}`]); }
-  return parseScene(raw, file);
+  return parseScene(raw, file, allowEmpty);
 }
 
-export function parseScene(raw: any, file = '장면.json'): Scene {
+export function parseScene(raw: any, file = '장면.json', allowEmpty = false): Scene {
   const bad: string[] = [], notes: string[] = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new InputError(['장면 파일의 맨 바깥은 { } 이어야 해요']);
   raw = expandProps(structuredClone(raw), file, bad);
@@ -68,7 +68,7 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
   }
   const objects: SceneObject[] = [], seen = new Map<string, number>();
   if (!Array.isArray(raw.objects)) bad.push('objects 목록이 없어요');
-  else if (!raw.objects.length) bad.push('objects가 비어 있어요. 검사할 물체가 없어요');
+  else if (!raw.objects.length && !allowEmpty) bad.push('objects가 비어 있어요. 검사할 물체가 없어요');
   else raw.objects.forEach((o: any, i: number) => {
     if (!o || typeof o !== 'object' || Array.isArray(o)) { bad.push(`${i + 1}번째 물체가 { } 모양이 아니에요`); return; }
     const named = typeof o.id === 'string' && o.id !== '', who = named ? `물체 "${o.id}"` : `${i + 1}번째 물체`, before = bad.length;

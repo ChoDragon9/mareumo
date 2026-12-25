@@ -83,3 +83,19 @@ test('게임 파일: 저장소에 든 것이 지금 코드와 같고, 다른 파
   const text = buildGameFile(), file = new URL('../game/mareumo-game.mjs', import.meta.url); assert.equal(readFileSync(file, 'utf8'), text, 'npm run game으로 다시 만들어 주세요'); assert.doesNotMatch(text, /^\s*import |\brequire\(|\bprocess\.|\bBuffer\b|node:/m);
   const m = await import(file.href), w = new m.World(); for (const o of town(1, 12)) w.put(o); assert.deepEqual(w.order().order, solveOrder(G, town(1, 12).map(asThing)).order); const box: Box = asThing(HOUSE).boxes[0]; assert.ok(box);
 });
+test('라8 줄기만 상자이고 잎이 큰 나무 뒤도 찾아요. 정답은 그린 순서대로 점마다 덮어 본 것이에요 (검수 P24)', () => {
+  const r = random(7), w = 160, h = 200, alpha = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (((x - 80) / 78) ** 2 + ((y - 70) / 68) ** 2 < 1 || (Math.abs(x - 80) < 8 && y > 100)) alpha[y * w + x] = 255;
+  const tree = (id: string, x: number, y: number): WorldObject => ({ id, at: [x, y, 0], boxes: [{ from: [0, 0, 0], size: [0.25, 0.25, 2] }], image: { width: w, height: h, alpha, anchor: [80, 199] } }); let found = 0, outside = 0;
+  for (let n = 0; n < 150; n++) {
+    const world = new World({ tile: [64, 32] }), all = [tree('나무1', 4, 4), tree('나무2', 5.5, 2.5), obj('담', [2, 6, 0, 3, 0.3, 1]), man('사람', 1 + r() * 6, 1 + r() * 6)]; for (const o of all) world.put(o);
+    const order = world.order().order, me = drawBoxes(G, asThing(all[3]).boxes, [1, 1, 1]), want: string[] = [];
+    for (const id of order.slice(order.indexOf('사람') + 1)) { const o = all.find(q => q.id === id)!, t = asThing(o), [ax, ay] = anchorPoint(G, t.boxes), L = o.image ? { x: Math.round(ax - 80), y: Math.round(ay - 199), w, h, on: (i: number) => alpha[i] > 0 } : (() => { const d = drawBoxes(G, t.boxes, [1, 1, 1]); return { ...d, on: (i: number) => d.rgba[i * 4 + 3] > 0 }; })(); let hit = false; for (let y = 0; y < me.h && !hit; y++) for (let x = 0; x < me.w && !hit; x++) { const X = x + me.x - L.x, Y = y + me.y - L.y; if (me.rgba[(y * me.w + x) * 4 + 3] && X >= 0 && Y >= 0 && X < L.w && Y < L.h && L.on(Y * L.w + X)) hit = true; } if (hit) want.push(id); }
+    const got = world.hiders('사람'); assert.deepEqual(got.by.map(v => v.id).sort(), want.sort(), `${n} ${JSON.stringify(got)} ${want} ${order} ${all[3].at}`); if (want.length) { found++; assert.ok(got.visible < 1); } if (want.some(id => id.startsWith('나무') && !solveOrder(G, all.map(asThing)).pairs.some(p => p.back === '사람' && p.front === id))) outside++;
+  }
+  assert.ok(found > 15 && outside > 5, `${found} ${outside}`);
+});
+test('라13 숫자가 아닌 자리와 0보다 작은 크기는 이름과 함께 알려요 (검수 P26)', () => {
+  const world = new World({ tile: [64, 32] }); world.put(man('hero', 1, 1)); const was = world.at('hero');
+  for (const go of [() => world.moveTo('hero', NaN, 1), () => world.walk('hero', Infinity, 0), () => world.walk('hero', 0, NaN), () => world.put({ id: 'hero', at: [1, 1, 0], boxes: [{ from: [0, 0, 0], size: [1, -1, 1] }] }), () => world.put({ id: 'hero', boxes: [{ from: [0, 0, 0], size: [1, 1, 1] }] } as any), () => world.put({ id: 'hero', at: [0, 0, 0], boxes: [{ from: [0, 0], size: [1, 1, 1] }] } as any)]) assert.throws(go, /hero.*(숫자|커야|0보다)/s);
+  assert.deepEqual(world.at('hero'), was, '오류가 나면 있던 자리 그대로예요'); world.put({ id: '러그', at: [0, 0, 0], boxes: [{ from: [0, 0, 0], size: [1, 1, 0] }] });
+});

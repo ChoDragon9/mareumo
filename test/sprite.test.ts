@@ -35,3 +35,8 @@ test('다10 틀린 예: 준 칸 수와 비율이 다르면 확인 필요, 각도
 test('다10 투명 배경: 반투명한 가장자리는 그대로, 작은 그림을 키우면 알려요', () => {
   const s = shot(boxFaces(0, 0, 0, 1, 1, 1), { size: 30 }, { ss: 4 }), { m } = make({ img: s.img }, [1, 1, 1]); assert.equal(m.sprite!.backgroundError, null); assert.ok(m.sprite!.scale > 1); assert.ok(m.notes.some(n => n.includes('키웠어요')));
 });
+test('다10 물체 속의 구멍: 진한 배경색이면 비우고 흰색이면 두고, 어느 쪽이든 알려요. --holes로 뒤집어요', () => {
+  const s = shot(boxFaces(0, 0, 0, 2, 1, 2), { size: 150 }, { pad: 20 }), p = s.at([1, 1, 1.4]), hole = (bg: number[]) => { const img = over(s.img, bg); for (let y = -30; y < 30; y++) for (let x = -20; x < 20; x++) img.data.set([...bg, 255], ((Math.round(p[1]) + y) * img.width + Math.round(p[0]) + x) * 4); return img; };
+  const clearAt = (m: any) => { const im = m.sprite.image, x = Math.round(m.sprite.anchor[0] + (p[0] - s.at([2, 1, 0])[0]) * m.sprite.scale), y = Math.round(m.sprite.anchor[1] + (p[1] - s.at([2, 1, 0])[1]) * m.sprite.scale); return im.data[(y * im.width + x) * 4 + 3] === 0; };
+  for (const [bg, holes, empty] of [[GREEN, undefined, true], [[255, 255, 255], undefined, false], [GREEN, 'keep', false], [[255, 255, 255], 'empty', true]] as const) { const img = hole([...bg]), r = lookAt(img, 64, 32), m = spriteOne(img, r, [2, 1, 2], 64, 32, Z, holes); assert.equal(m.sprite!.holes.spots.length, 1); assert.equal(m.sprite!.holes.emptied, empty); assert.equal(clearAt(m), empty, `${bg} ${holes}`); assert.ok(m.notes.some(n => n.includes('--holes'))); }
+});

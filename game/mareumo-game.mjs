@@ -360,6 +360,9 @@ function facing(g                                , dx        , dy        , count
 /** 바닥의 반지름 r칸 원은 화면에서 타원이에요 (라9) */
 const groundCircle = (g                                , r        )                             => (g.view === 'diamond' ? { rx: r * g.W / Math.SQRT2, ry: r * g.H / Math.SQRT2 } : { rx: r * g.W, ry: r * g.H });
 
+/** 숫자가 아닌 값이 들어오면 물체가 말없이 사라지기 전에 바로 알려요 (라13) */
+function numbers(id        , what        , v                               , count = v?.length ?? 0)       { const a = v ? Array.from(v) : []; if (a.length !== count || !a.every(n => Number.isFinite(n))) throw new Error(`"${id}"의 ${what}이(가) 올바른 숫자가 아니에요 (지금 ${v ? `[${a.join(', ')}]` : '없음'})`); }
+
 class World {
            grid      ;
   limit                                   ;
@@ -374,13 +377,14 @@ class World {
 
   /** 물체를 넣거나, 같은 id가 있으면 바꿔요 */
   put(o             )       {
-    if (!o.boxes?.length) throw new Error(`물체 "${o.id}"에 boxes가 없어요`); this.remove(o.id);
+    if (!o.boxes?.length) throw new Error(`물체 "${o.id}"에 boxes가 없어요`); numbers(o.id, 'at', o.at, 3); o.boxes.forEach((b, i) => { numbers(o.id, `boxes[${i}].from`, b.from, 3); numbers(o.id, `boxes[${i}].size`, b.size, 3); if (!(b.size[0] > 0 && b.size[1] > 0 && b.size[2] >= 0)) throw new Error(`물체 "${o.id}"의 boxes[${i}].size는 가로와 세로가 0보다 크고 높이가 0 이상이어야 해요 (지금 ${b.size})`); });
+    this.remove(o.id);
     const e        = { o: { ...o, at: [...o.at] }, boxes: [], around: { lo: [0, 0, 0], hi: [0, 0, 0] }, screen: [0, 0, 0, 0], key: 0, front: new Set(), back: new Set(), dirty: true };
     this.#place(e); this.#all.set(o.id, e); this.#answer = null; return this;
   }
   remove(id        )          { const e = this.#all.get(id); if (!e) return false; this.#unlink(e); this.#answer = null; return this.#all.delete(id); }
   /** 물체를 옮겨요. 막히는지는 보지 않아요. 막히게 하려면 walk를 써요 */
-  moveTo(id        , x        , y        , z         )       { const e = this.#get(id); if (e.o.at[0] === x && e.o.at[1] === y && (z === undefined || z === e.o.at[2])) return; e.o.at = [x, y, z ?? e.o.at[2]]; this.#place(e); e.dirty = true; this.#answer = null; }
+  moveTo(id        , x        , y        , z         )       { const e = this.#get(id); numbers(id, '옮길 자리', z === undefined ? [x, y] : [x, y, z]); if (e.o.at[0] === x && e.o.at[1] === y && (z === undefined || z === e.o.at[2])) return; e.o.at = [x, y, z ?? e.o.at[2]]; this.#place(e); e.dirty = true; this.#answer = null; }
   at(id        )       { return [...this.#get(id).o.at]; }
   ids()           { return [...this.#all.keys()]; }
 
@@ -410,12 +414,12 @@ class World {
 
   /** 몸을 바닥에서 (dx, dy)칸 움직여요. 벽에 닿으면 멈추고 벽을 따라 미끄러져요 (라4, 라5) */
   walk(id        , dx        , dy        )       {
-    const e = this.#get(id), a = e.around, cx = (a.lo[0] + a.hi[0]) / 2, cy = (a.lo[1] + a.hi[1]) / 2, size       = [a.hi[0] - a.lo[0], a.hi[1] - a.lo[1], a.hi[2] - a.lo[2]];
+    numbers(id, '움직일 거리', [dx, dy]); const e = this.#get(id), a = e.around, cx = (a.lo[0] + a.hi[0]) / 2, cy = (a.lo[1] + a.hi[1]) / 2, size       = [a.hi[0] - a.lo[0], a.hi[1] - a.lo[1], a.hi[2] - a.lo[2]];
     const m = this.slide(cx, cy, size, dx, dy, a.lo[2], id); this.moveTo(id, e.o.at[0] + m.x - cx, e.o.at[1] + m.y - cy); return m;
   }
   /** 물체로 넣지 않은 몸(화살, 미리 보기)을 움직여 봐요. x, y는 몸의 가운데 */
   slide(x        , y        , size      , dx        , dy        , z = 0, ignore         )       {
-    const blockers            = []; for (const e of this.#all.values()) if (e.o.id !== ignore && e.o.solid !== false) for (const box of e.boxes) blockers.push({ id: e.o.id, box });
+    numbers('몸', '자리와 크기와 거리', [x, y, z, ...size, dx, dy]); const blockers            = []; for (const e of this.#all.values()) if (e.o.id !== ignore && e.o.solid !== false) for (const box of e.boxes) blockers.push({ id: e.o.id, box });
     return moveBody(x, y, z, size, dx, dy, blockers, this.limit);
   }
 
@@ -427,10 +431,13 @@ class World {
 
   /** 이 물체를 가리는 물체들과, 가려진 비율 (라8). 흐리게 할지는 게임이 정해요 */
   hiders(id        )                                                           {
-    this.order(); const me = this.#get(id), A = this.#layer(me), seen = new Uint8Array(A.w * A.h), by                                  = []; let all = 0, hidden = 0;
+    const me = this.#get(id), A = this.#layer(me), seen = new Uint8Array(A.w * A.h), by                                  = []; let all = 0, hidden = 0;
     for (let i = 0; i < A.w * A.h; i++) if (A.rgba[i * 4 + 3]) all++;
-    for (const other of [...me.front].sort(cmpId)) {
-      const B = this.#layer(this.#get(other)); let n = 0;
+    // 나뭇잎이나 처마는 상자 밖으로 나온 그림이라, 상자가 안 만나도 나중에 그려지면 가릴 수 있어요. 그래서 그리는 순서에서 뒤에 오는 것을 모두 봐요
+    const { order } = this.order();
+    for (const other of order.slice(order.indexOf(id) + 1).sort(cmpId)) {
+      const E = this.#get(other), im = E.o.image, [ax, ay] = im ? anchorPoint(this.grid, E.boxes) : [0, 0], R = im ? [ax - im.anchor[0] - 1, ax - im.anchor[0] + im.width + 1, ay - im.anchor[1] - 1, ay - im.anchor[1] + im.height + 1] : [E.screen[0] - 1, E.screen[1] + 1, E.screen[2] - 1, E.screen[3] + 1]; if (R[0] > A.x + A.w || R[1] < A.x || R[2] > A.y + A.h || R[3] < A.y) continue;
+      const B = this.#layer(E); let n = 0;
       for (let y = Math.max(A.y, B.y); y < Math.min(A.y + A.h, B.y + B.h); y++) for (let x = Math.max(A.x, B.x); x < Math.min(A.x + A.w, B.x + B.w); x++) { const i = (y - A.y) * A.w + x - A.x; if (!A.rgba[i * 4 + 3] || !B.rgba[((y - B.y) * B.w + x - B.x) * 4 + 3]) continue; n++; if (!seen[i]) { seen[i] = 1; hidden++; } }
       if (n) by.push({ id: other, share: n / all });
     }
