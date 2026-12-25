@@ -1,0 +1,130 @@
+// 게임에 넣는 모듈 (기준표 라). 화면은 그리지 않고 숫자만 돌려줘서 어떤 엔진에도 붙어요. order 명령과 같은 코드로 풀어요.
+import { eyeDir, naturalZPx, toScreen, toTile, type Grid, type Vec3, type View } from './coords.ts';
+import { moveBody, type Blocker, type Move } from './move.ts';
+import { bounds, type Box } from './occlude.ts';
+import { anchorPoint, cmpId, drawOrder, findKnots, relate, screenBox, screensTouch, yKey } from './order.ts';
+import { drawBoxes, type Layer } from './raster.ts';
+
+export interface BoxSpec { from: Vec3; size: Vec3 }
+/** 그림의 투명도. 가려짐과 고르기를 그림의 점대로 재고 싶을 때만 넣어요. 없으면 상자로 재요 */
+export interface Alpha { width: number; height: number; alpha: ArrayLike<number>; anchor: [number, number] }
+export interface WorldObject { id: string; at: Vec3; boxes: BoxSpec[]; /** false면 지나갈 수 있어요 */ solid?: boolean; image?: Alpha }
+export interface WorldOptions { view?: View; tile?: [number, number]; zPx?: number; /** 몸이 나갈 수 없는 바닥 범위 [x0, y0, x1, y1] */ limit?: [number, number, number, number] }
+
+interface Entry { o: WorldObject; boxes: Box[]; around: Box; screen: [number, number, number, number]; key: number; front: Set<string>; back: Set<string>; dirty: boolean; layer?: Layer }
+
+const NAMES = ['오른쪽', '오른쪽 아래', '아래', '왼쪽 아래', '왼쪽', '왼쪽 위', '위', '오른쪽 위'] as const;
+
+/** 방향키나 스틱(화면 기준, 아래가 +)을 바닥에서 걸을 방향으로 바꿔요. 바닥에서의 빠르기는 어느 쪽이든 같아요 (라6) */
+export function walkDirection(view: View, kx: number, ky: number): [number, number] {
+  const v: [number, number] = view === 'diamond' ? [kx + ky, ky - kx] : [kx, ky], n = Math.hypot(v[0], v[1]); return n ? [v[0] / n, v[1] / n] : [0, 0];
+}
+
+/** 바닥에서 (dx, dy)로 움직일 때 몸이 보는 방향 (라7). 0이 화면 오른쪽이고 시계 방향으로 늘어요. 경계는 화면이 아니라 바닥에서 똑같이 나눠요 */
+export function facing(g: Pick<Grid, 'view' | 'W' | 'H'>, dx: number, dy: number, count = 8): { index: number; name: string | null; screenAngle: number } {
+  const from = g.view === 'diamond' ? Math.atan2(dx + dy, dx - dy) : Math.atan2(dy, dx), step = Math.PI * 2 / count, index = ((Math.round(from / step) % count) + count) % count, a = index * step;
+  const [sx, sy] = [Math.cos(a) * g.W, Math.sin(a) * g.H], deg = Math.atan2(sy, sx) * 180 / Math.PI;
+  return { index, name: count === 8 ? NAMES[index] : null, screenAngle: +(((deg % 360) + 360) % 360).toFixed(9) };
+}
+
+/** 바닥의 반지름 r칸 원은 화면에서 타원이에요 (라9) */
+export const groundCircle = (g: Pick<Grid, 'view' | 'W' | 'H'>, r: number): { rx: number; ry: number } => (g.view === 'diamond' ? { rx: r * g.W / Math.SQRT2, ry: r * g.H / Math.SQRT2 } : { rx: r * g.W, ry: r * g.H });
+
+export class World {
+  readonly grid: Grid;
+  limit?: [number, number, number, number];
+  #all = new Map<string, Entry>();
+  #answer: { order: string[]; knots: string[][] } | null = null;
+
+  constructor(o: WorldOptions = {}) {
+    const view = o.view ?? 'diamond', [W, H] = o.tile ?? [64, 32], zPx = o.zPx ?? naturalZPx(view, W, H);
+    if (!(W > 0 && H > 0 && zPx > 1e-9)) throw new Error('tile과 zPx를 확인해 주세요. 네모 타일 시점에서 가로와 세로가 같으면 zPx를 꼭 적어야 해요');
+    this.grid = { view, W, H, zPx }; this.limit = o.limit;
+  }
+
+  /** 물체를 넣거나, 같은 id가 있으면 바꿔요 */
+  put(o: WorldObject): this {
+    if (!o.boxes?.length) throw new Error(`물체 "${o.id}"에 boxes가 없어요`); this.remove(o.id);
+    const e: Entry = { o: { ...o, at: [...o.at] }, boxes: [], around: { lo: [0, 0, 0], hi: [0, 0, 0] }, screen: [0, 0, 0, 0], key: 0, front: new Set(), back: new Set(), dirty: true };
+    this.#place(e); this.#all.set(o.id, e); this.#answer = null; return this;
+  }
+  remove(id: string): boolean { const e = this.#all.get(id); if (!e) return false; this.#unlink(e); this.#answer = null; return this.#all.delete(id); }
+  /** 물체를 옮겨요. 막히는지는 보지 않아요. 막히게 하려면 walk를 써요 */
+  moveTo(id: string, x: number, y: number, z?: number): void { const e = this.#get(id); if (e.o.at[0] === x && e.o.at[1] === y && (z === undefined || z === e.o.at[2])) return; e.o.at = [x, y, z ?? e.o.at[2]]; this.#place(e); e.dirty = true; this.#answer = null; }
+  at(id: string): Vec3 { return [...this.#get(id).o.at]; }
+  ids(): string[] { return [...this.#all.keys()]; }
+
+  #get(id: string): Entry { const e = this.#all.get(id); if (!e) throw new Error(`"${id}"라는 물체가 없어요`); return e; }
+  #place(e: Entry): void {
+    const [x, y, z] = e.o.at; e.boxes = e.o.boxes.map(({ from: f, size: s }) => ({ lo: [x + f[0], y + f[1], z + f[2]], hi: [x + f[0] + s[0], y + f[1] + s[1], z + f[2] + s[2]] }));
+    e.around = bounds(e.boxes); e.screen = screenBox(this.grid, e.around); e.key = yKey(anchorPoint(this.grid, e.boxes)[1]); e.layer = undefined;
+  }
+  #unlink(e: Entry): void { for (const id of e.front) this.#all.get(id)!.back.delete(e.o.id); for (const id of e.back) this.#all.get(id)!.front.delete(e.o.id); e.front.clear(); e.back.clear(); }
+
+  /** 뒤에서 앞으로 그릴 순서 (라1~라3). 움직인 물체의 관계만 다시 풀어요. 물고 물리면 고리를 끊은 순서와 함께 그 묶음을 알려요 */
+  order(): { order: string[]; knots: string[][] } {
+    if (this.#answer) return this.#answer;
+    const d = eyeDir(this.grid), moved = [...this.#all.values()].filter(e => e.dirty); for (const e of moved) this.#unlink(e);
+    for (const e of moved) {
+      for (const q of this.#all.values()) {
+        if (q === e || (q.dirty && q.o.id < e.o.id) || !screensTouch(e.screen, q.screen)) continue; const r = relate(e.boxes, q.boxes, d);
+        if (r.ij) { e.back.add(q.o.id); q.front.add(e.o.id); } if (r.ji) { e.front.add(q.o.id); q.back.add(e.o.id); }
+      }
+    }
+    for (const e of moved) e.dirty = false;
+    const list = [...this.#all.values()].sort((a, b) => cmpId(a.o.id, b.o.id)), at = new Map(list.map((e, i) => [e.o.id, i])), after = list.map(e => [...e.front].map(id => at.get(id)!));
+    const order = drawOrder(after, (a, b) => list[a].key - list[b].key || a - b).map(i => list[i].o.id);
+    const knots = findKnots(after).map(k => k.map(i => list[i].o.id).sort(cmpId)).sort((a, b) => cmpId(a[0], b[0]));
+    return (this.#answer = { order, knots });
+  }
+
+  /** 몸을 바닥에서 (dx, dy)칸 움직여요. 벽에 닿으면 멈추고 벽을 따라 미끄러져요 (라4, 라5) */
+  walk(id: string, dx: number, dy: number): Move {
+    const e = this.#get(id), a = e.around, cx = (a.lo[0] + a.hi[0]) / 2, cy = (a.lo[1] + a.hi[1]) / 2, size: Vec3 = [a.hi[0] - a.lo[0], a.hi[1] - a.lo[1], a.hi[2] - a.lo[2]];
+    const m = this.slide(cx, cy, size, dx, dy, a.lo[2], id); this.moveTo(id, e.o.at[0] + m.x - cx, e.o.at[1] + m.y - cy); return m;
+  }
+  /** 물체로 넣지 않은 몸(화살, 미리 보기)을 움직여 봐요. x, y는 몸의 가운데 */
+  slide(x: number, y: number, size: Vec3, dx: number, dy: number, z = 0, ignore?: string): Move {
+    const blockers: Blocker[] = []; for (const e of this.#all.values()) if (e.o.id !== ignore && e.o.solid !== false) for (const box of e.boxes) blockers.push({ id: e.o.id, box });
+    return moveBody(x, y, z, size, dx, dy, blockers, this.limit);
+  }
+
+  #layer(e: Entry): Layer {
+    if (e.layer) return e.layer; const im = e.o.image; if (!im) return (e.layer = drawBoxes(this.grid, e.boxes, [255, 255, 255]));
+    const [ax, ay] = anchorPoint(this.grid, e.boxes), rgba = new Uint8Array(im.width * im.height * 4); for (let i = 0; i < im.width * im.height; i++) rgba[i * 4 + 3] = im.alpha[i];
+    return (e.layer = { x: Math.round(ax - im.anchor[0]), y: Math.round(ay - im.anchor[1]), w: im.width, h: im.height, rgba, depth: new Float64Array(0) });
+  }
+
+  /** 이 물체를 가리는 물체들과, 가려진 비율 (라8). 흐리게 할지는 게임이 정해요 */
+  hiders(id: string): { by: { id: string; share: number }[]; visible: number } {
+    this.order(); const me = this.#get(id), A = this.#layer(me), seen = new Uint8Array(A.w * A.h), by: { id: string; share: number }[] = []; let all = 0, hidden = 0;
+    for (let i = 0; i < A.w * A.h; i++) if (A.rgba[i * 4 + 3]) all++;
+    for (const other of [...me.front].sort(cmpId)) {
+      const B = this.#layer(this.#get(other)); let n = 0;
+      for (let y = Math.max(A.y, B.y); y < Math.min(A.y + A.h, B.y + B.h); y++) for (let x = Math.max(A.x, B.x); x < Math.min(A.x + A.w, B.x + B.w); x++) { const i = (y - A.y) * A.w + x - A.x; if (!A.rgba[i * 4 + 3] || !B.rgba[((y - B.y) * B.w + x - B.x) * 4 + 3]) continue; n++; if (!seen[i]) { seen[i] = 1; hidden++; } }
+      if (n) by.push({ id: other, share: n / all });
+    }
+    return { by, visible: all ? 1 - hidden / all : 0 };
+  }
+
+  /** 화면의 점(장면 좌표)에 그려진 맨 앞 물체와, 높이 z인 바닥에서의 칸 (라11) */
+  pick(sx: number, sy: number, z = 0): { id: string | null; ground: [number, number] } {
+    const X = Math.floor(sx), Y = Math.floor(sy), { order } = this.order(); let id: string | null = null;
+    for (let i = order.length - 1; i >= 0 && id === null; i--) { const e = this.#get(order[i]); if (!e.o.image && (sx < e.screen[0] - 1 || sx > e.screen[1] + 1 || sy < e.screen[2] - 1 || sy > e.screen[3] + 1)) continue; const L = this.#layer(e), x = X - L.x, y = Y - L.y; if (x >= 0 && y >= 0 && x < L.w && y < L.h && L.rgba[(y * L.w + x) * 4 + 3]) id = order[i]; }
+    const t = toTile(this.grid, sx, sy, z); return { id, ground: [t[0], t[1]] };
+  }
+
+  /** 게임 화면 위에 겹쳐 그릴 선과 이름표 (라12). 모두 장면 좌표예요. watch를 주면 그 물체를 가리는 물체도 알려요 */
+  overlay(watch?: string): { lines: { id: string; from: [number, number]; to: [number, number] }[]; labels: { id: string; number: number; at: [number, number] }[]; blocked: { id: string; points: [number, number][] }[]; hiding: string[]; knots: string[][] } {
+    const g = this.grid, { order, knots } = this.order(), lines: { id: string; from: [number, number]; to: [number, number] }[] = [], blocked: { id: string; points: [number, number][] }[] = [];
+    const labels = order.map((id, i) => { const a = this.#get(id).around; return { id, number: i + 1, at: toScreen(g, (a.lo[0] + a.hi[0]) / 2, (a.lo[1] + a.hi[1]) / 2, a.hi[2]) }; });
+    for (const id of order) { const e = this.#get(id); for (const { lo, hi } of e.boxes) {
+      const p = (i: number) => toScreen(g, i & 1 ? hi[0] : lo[0], i & 2 ? hi[1] : lo[1], i & 4 ? hi[2] : lo[2]);
+      for (const [a, b] of [[0, 1], [0, 2], [1, 3], [2, 3], [4, 5], [4, 6], [5, 7], [6, 7], [0, 4], [1, 5], [2, 6], [3, 7]]) lines.push({ id, from: p(a), to: p(b) });
+      if (e.o.solid !== false && hi[2] > lo[2]) blocked.push({ id, points: [p(0), p(1), p(3), p(2)] });
+    } }
+    return { lines, labels, blocked, hiding: watch ? this.hiders(watch).by.map(v => v.id) : [], knots };
+  }
+}
+
+export { eyeDir, naturalZPx, toScreen, toTile } from './coords.ts';

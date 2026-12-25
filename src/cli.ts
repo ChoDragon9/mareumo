@@ -1,3 +1,4 @@
+import { gameCommand } from './commands/game.ts';
 import { guideCommand } from './commands/guide.ts';
 import { lookCommand } from './commands/look.ts';
 import { orderCommand } from './commands/order.ts';
@@ -15,6 +16,8 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
       --save는 잰 값을 장면에서 불러 쓸 수 있게 저장해요
   mareumo guide --footprint 2x3x1.5 [--tile 64x32] --out 폴더
       그림을 받기 전에 AI에게 함께 줄 밑그림과 요청 문장을 만들어요
+  mareumo game --out 폴더
+      게임에 넣을 파일 하나를 꺼내요. 그리는 순서, 충돌, 방향, 가리는 물체, 고르기, 겹쳐 보기가 들어 있어요
 
 모든 명령에 쓰는 것
   --out 폴더   결과 그림(PNG)과 데이터(JSON)를 저장해요
@@ -27,6 +30,7 @@ const COMMANDS: Record<string, { run: Command; needs: string; options: string[];
   order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일', options: [] },
   look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save'], many: true },
   guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile'] },
+  game: { run: (_, o) => gameCommand(o), needs: '', options: [] },
 };
 
 export function main(argv: string[], print: (s: string) => void = s => console.log(s)): number {
