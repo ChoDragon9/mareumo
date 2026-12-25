@@ -28,8 +28,9 @@ test('다10 상자 윤곽 안의 떨어진 조각은 남기고 밖의 것은 빼
   const f = fake(boxFaces(0, 0, 0, 1, 1, 0.5), {}, { star: false }), top = f.at([0.5, 0.5, 0.95]), far = [20, 20] as [number, number], g = fake(boxFaces(0, 0, 0, 1, 1, 0.5), {}, { star: false, dust: [[top[0], top[1]], far] }), { m } = make(g, [1, 1, 1.2]);
   assert.equal(m.sprite!.dropped.length, 1); assert.ok(Math.abs(m.sprite!.dropped[0].at[0] - far[0]) < 10);
 });
-test('다10 틀린 예: 준 칸 수와 비율이 다르면 확인 필요, 각도가 틀린 그림은 만들지 않아요', () => {
-  const { m } = make(fake(boxFaces(0, 0, 0, 1, 1, 1), {}), [2, 3]); assert.match(m.check!, /2×3칸이라고/); assert.ok(m.sprite!.uneven > 0.4);
+test('다10 틀린 예: 준 칸 수와 비율이 다르면 알림, 각도가 틀린 그림은 만들지 않아요', () => {
+  const { m } = make(fake(boxFaces(0, 0, 0, 1, 1, 1), {}), [2, 3]); assert.equal(m.check, undefined, '5%는 임시 값이라 판정을 바꾸지 않아요'); assert.ok(m.notes.some(n => /^알림: .*2×3칸이라고.*임시 값/.test(n)), m.notes.join('\n')); assert.equal(m.notices!.length, 1); assert.ok(m.sprite!.uneven > 0.4);
+  const right = make(fake(boxFaces(0, 0, 0, 1, 1, 1), {}), [1, 1]).m; assert.deepEqual(right.notices, []); assert.ok(!right.notes.some(n => /칸이라고/.test(n)));
   const bad = make(fake(boxFaces(0, 0, 0, 1, 1, 1), { pitch: ISO }), [1, 1]); assert.equal(bad.m.sprite, null); assert.match(bad.m.why!, /--fix/);
 });
 test('다10 투명 배경: 반투명한 가장자리는 그대로, 작은 그림을 키우면 알려요', () => {
@@ -40,9 +41,9 @@ test('다10 물체 속의 구멍: 진한 배경색이면 비우고 흰색이면 
   const clearAt = (m: any) => { const im = m.sprite.image, x = Math.round(m.sprite.anchor[0] + (p[0] - s.at([2, 1, 0])[0]) * m.sprite.scale), y = Math.round(m.sprite.anchor[1] + (p[1] - s.at([2, 1, 0])[1]) * m.sprite.scale); return im.data[(y * im.width + x) * 4 + 3] === 0; };
   for (const [bg, holes, empty] of [[GREEN, undefined, true], [[255, 255, 255], undefined, false], [GREEN, 'keep', false], [[255, 255, 255], 'empty', true]] as const) { const img = hole([...bg]), r = lookAt(img, 64, 32), m = spriteOne(img, r, [2, 1, 2], 64, 32, Z, holes); assert.equal(m.sprite!.holes.spots.length, 1); assert.equal(m.sprite!.holes.emptied, empty); assert.equal(clearAt(m), empty, `${bg} ${holes}`); assert.ok(m.notes.some(n => n.includes('--holes'))); }
 });
-test('다10 배경과 거의 같은 색인 위쪽이 지워지면 합격이라고 하지 않아요 (검수 P31)', () => {
-  const near = GREEN.map((v, k) => Math.max(0, v - [0, 6, 0][k])), faces = [...boxFaces(0, 0, 0, 3, 3, 1.2, [200, 150, 90]), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, near).slice(0, 1), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, [200, 150, 90]).slice(1, 3)], gone = shot(faces, { size: 100 }, { pad: 30 }), r = lookAt(over(gone.img, GREEN), 64, 32), m = spriteOne(over(gone.img, GREEN), r, [3, 3, 2.1], 64, 32, Z); assert.match(m.check ?? '', /지워졌을 수/);
-  const whole = shot(boxFaces(0, 0, 0, 3, 3, 2.1, [200, 150, 90]), { size: 100 }, { pad: 30 }), img = over(whole.img, GREEN); assert.equal(spriteOne(img, lookAt(img, 64, 32), [3, 3, 2.1], 64, 32, Z).check, undefined);
+test('다10 배경과 거의 같은 색인 위쪽이 지워지면 알림이 나와요. 10%는 임시 값이라 판정은 안 바꿔요 (검수 P31)', () => {
+  const near = GREEN.map((v, k) => Math.max(0, v - [0, 6, 0][k])), faces = [...boxFaces(0, 0, 0, 3, 3, 1.2, [200, 150, 90]), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, near).slice(0, 1), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, [200, 150, 90]).slice(1, 3)], gone = shot(faces, { size: 100 }, { pad: 30 }), r = lookAt(over(gone.img, GREEN), 64, 32), m = spriteOne(over(gone.img, GREEN), r, [3, 3, 2.1], 64, 32, Z); assert.equal(m.check, undefined); assert.ok(m.notes.some(n => /^알림: .*지워졌을 수.*임시 값/.test(n)), m.notes.join('\n'));
+  const whole = shot(boxFaces(0, 0, 0, 3, 3, 2.1, [200, 150, 90]), { size: 100 }, { pad: 30 }), img = over(whole.img, GREEN); assert.ok(!spriteOne(img, lookAt(img, 64, 32), [3, 3, 2.1], 64, 32, Z).notes.some(n => /지워졌을 수/.test(n)));
 });
 
 // ---- 실제 AI 그림에서 찾은 문제 (검수 P35, P36, P41) ----
@@ -73,7 +74,9 @@ test('P35 틀린 예: 잰 값과 그림이 다르면(줄이면서 모양이 달�
   const img = soft(boxFaces(0, 0, 0, 1, 1, 1), 380, 2);
   for (const W of [64, 256]) {
     const r = lookAt(img, W, W / 2), turned = { ...r, left: { ...r.left!, angle: r.left!.angle + 3 } }, m = spriteOne(img, turned, [1, 1, 1], W, W / 2, zOf(W)); assert.match(m.check ?? '', /바닥선이 원본과 달라졌어요/, `${W}`);
-    assert.match(spriteOne(img, r, [1, 2, 1], W, W / 2, zOf(W)).check ?? '', /1×2칸이라고/);
+    const off = spriteOne(img, r, [1, 2, 1], W, W / 2, zOf(W)); assert.equal(off.check, undefined); assert.ok(off.notes.some(n => /1×2칸이라고/.test(n)));
+    // 칸 수 알림이 있어도 바닥선이 달라진 것은 그대로 잡아요 (전에는 칸 수에서 먼저 걸리면 각도를 안 봤어요)
+    assert.match(spriteOne(img, turned, [1, 2, 1], W, W / 2, zOf(W)).check ?? '', /바닥선이 원본과 달라졌어요/, `${W}`);
     assert.equal(spriteOne(img, r, [1, 1, 1], W, W / 2, zOf(W)).check, undefined);
   }
 });
@@ -92,8 +95,8 @@ test('P36 높이: 준 값이 있으면 그 값을, 없으면 두 방법이 같�
   const b = run(house, '2x3', 'b'); assert.equal(b.saved, null); assert.match(b.text, /비워 뒀어요\(null\)/); assert.match(b.text, /높이가 null인 것은/);
   // 높이를 안 준 상자: 두 방법이 같아서 잰 값을 저장해요
   const c = run(box, '1x1', 'c'); assert.ok(Math.abs(c.saved - 1) <= 0.05, `${c.saved}`); assert.match(c.text, /높이는 1\.0\d칸으로 쟀어요|높이는 0\.9\d칸으로 쟀어요/); assert.doesNotMatch(c.text, /null/);
-  // 틀린 예: 1칸짜리 상자에 높이 3칸을 주면 합격이 아니에요
-  const d = lookCommand([box], null, { tile: '64x32', sprite: join(dir, 'd'), footprint: '1x1x3' }); assert.equal(d.verdict, '확인 필요'); assert.match(d.text.join('\n'), /보다 낮아요/);
+  // 틀린 예: 1칸짜리 상자에 높이 3칸을 주면 알림이 나와요. 10%는 임시 값이라 판정은 안 바꿔요
+  const d = lookCommand([box], null, { tile: '64x32', sprite: join(dir, 'd'), footprint: '1x1x3' }); assert.equal(d.verdict, '합격', d.text.join('\n')); assert.match(d.text.join('\n'), /알림: .*보다 낮아요/); assert.ok((d.json as any).images[0].sprite.notices.some((n: string) => /낮아요/.test(n)), '--json으로 읽는 쪽도 알림을 봐야 해요');
 });
 
 /** 갈색 네모에 점 몇 개를 찍은 만든 그림 */

@@ -126,10 +126,10 @@ function saveProps(path: string, items: { name: string; file: string; r: LookRes
   return { wrote, differ, lines: [...(said.length ? said : ['저장할 물체 정보가 없어요']), ...(skipped.length ? [`저장하지 않은 것: ${skipped.join(', ')}`] : [])] };
 }
 
-interface SpriteMade { sprite: Sprite | null; why?: string; check?: string; notes: string[]; saved?: string; again?: LookResult; /** 높이(칸): 준 값, 줄인 그림에서 두 방법으로 잰 값, props에 저장할 값 */ height?: { given: number | null; side: number | null; top: number | null; saved: number | null } }
-const spriteJson = (m: SpriteMade) => m.sprite ? { file: m.saved, anchor: m.sprite.anchor, width: m.sprite.image.width, height: m.sprite.image.height, scale: m.sprite.scale, cells: m.sprite.cells, boxHeight: m.height, uneven: m.sprite.uneven, dropped: m.sprite.dropped, holes: m.sprite.holes, leftover: m.sprite.leftover, cleared: m.sprite.cleared, backgroundError: m.sprite.backgroundError, ...(m.check ? { check: m.check } : {}) } : { file: null, why: m.why };
+interface SpriteMade { sprite: Sprite | null; why?: string; check?: string; /** 판정을 바꾸지 않는 알림 */ notices?: string[]; notes: string[]; saved?: string; again?: LookResult; /** 높이(칸): 준 값, 줄인 그림에서 두 방법으로 잰 값, props에 저장할 값 */ height?: { given: number | null; side: number | null; top: number | null; saved: number | null } }
+const spriteJson = (m: SpriteMade) => m.sprite ? { file: m.saved, anchor: m.sprite.anchor, width: m.sprite.image.width, height: m.sprite.image.height, scale: m.sprite.scale, cells: m.sprite.cells, boxHeight: m.height, uneven: m.sprite.uneven, dropped: m.sprite.dropped, holes: m.sprite.holes, leftover: m.sprite.leftover, cleared: m.sprite.cleared, backgroundError: m.sprite.backgroundError, ...(m.check ? { check: m.check } : {}), notices: m.notices } : { file: null, why: m.why };
 
-/** 준 칸 수와 그림의 두 변이 이만큼 넘게 다르면 확인 필요 (5%, 임시. 전부터 있던 검사예요). 불합격을 내는 데는 쓰지 않아요 */
+/** 준 칸 수와 그림의 두 변이 이만큼 넘게 다르면 알려요 (5%, 임시). 출처가 없는 값이라 알림에만 쓰고 판정에는 쓰지 않아요 */
 const UNEVEN = 0.05;
 /** 두 방법으로 잰 높이가 이만큼(칸) 안으로 같을 때만 잰 값을 믿어요 (다6, 임시) */
 const HEIGHT_AGREE = 0.1;
@@ -145,15 +145,18 @@ export function spriteOne(image: Image, r: LookResult, foot: number[], W: number
   const tries = [hard(s.image), s.image, hard(s.image, 64)].map(im => lookAt(im, W, H, 'floor', zPx)).filter(a => a.left && a.right && a.cells);
   // 줄여도 각도는 그대로여야 해요. 사람이 알아채는 차이(1.04도)에 두 번 잰 값의 흔들림을 더한 만큼까지는 같은 것으로 봐요
   const turned = (a: LookResult) => [a.left!.angle - r.left!.angle, a.right!.angle - r.right!.angle].some((d, k) => Math.abs(d) > NOTICEABLE + (r.blur?.[k] ?? 0) + (a.blur?.[k] ?? 0)), again = tries.find(a => !turned(a)) ?? tries[0] ?? null;
-  if (s.uneven > UNEVEN) check = `바닥이 ${foot[0]}×${foot[1]}칸이라고 하셨는데, 그림의 두 변은 ${n2(s.cells[0])}×${n2(s.cells[1])}칸 비율이에요. 칸 수를 잘못 적었거나 모양이 다른 그림이에요`;
   // 세 가지로 재서 모두 원본과 다를 때만 달라졌다고 봐요. 못 잰 것은 틀렸다는 증거가 아니라서 알림만 해요. 그래야 같은 그림의 판정이 바닥 한 칸의 크기에 따라 바뀌지 않아요
-  else if (again && turned(again)) check = `줄인 그림의 바닥선이 원본과 달라졌어요 (왼쪽 ${n2(r.left.angle)}도 → ${n2(again.left!.angle)}도, 오른쪽 ${n2(r.right.angle)}도 → ${n2(again.right!.angle)}도)`;
+  if (again && turned(again)) check = `줄인 그림의 바닥선이 원본과 달라졌어요 (왼쪽 ${n2(r.left.angle)}도 → ${n2(again.left!.angle)}도, 오른쪽 ${n2(r.right.angle)}도 → ${n2(again.right!.angle)}도)`;
+  // 아래 두 검사의 기준(5%, 10%)은 출처가 없는 임시 값이라 알리기만 하고 판정(check)에는 넣지 않아요
+  const notices: string[] = [];
+  if (s.uneven > UNEVEN) notices.push(`바닥이 ${foot[0]}×${foot[1]}칸이라고 하셨는데, 그림의 두 변은 ${n2(s.cells[0])}×${n2(s.cells[1])}칸 비율이에요. 칸 수를 잘못 적었거나 모양이 다른 그림일 수 있어요. 그림은 적어 주신 칸 수에 맞춰 만들었어요. 5%는 임시 값이라 판정에는 쓰지 않아요`);
   // 배경을 색으로 뺐을 때만: 준 높이로 셈한 키보다 많이 낮으면 배경과 비슷한 위쪽이 지워졌을 수 있어요 (10%는 임시, 검수 P31)
-  const tall = foot[2] ? (foot[0] + foot[1]) * H / 2 + foot[2] * zPx : 0; if (!check && r.background === 'removed' && s.anchor[1] < tall * 0.9) check = `만든 그림의 키가 ${s.anchor[1]}px로, 높이 ${foot[2]}칸이면 나와야 할 ${Math.round(tall)}px보다 낮아요. 배경과 비슷한 색인 위쪽이 지워졌을 수 있어요. 뾰족한 지붕이라 원래 낮은 거면 괜찮아요`;
+  const tall = foot[2] ? (foot[0] + foot[1]) * H / 2 + foot[2] * zPx : 0; if (r.background === 'removed' && s.anchor[1] < tall * 0.9) notices.push(`만든 그림의 키가 ${s.anchor[1]}px로, 높이 ${foot[2]}칸이면 나와야 할 ${Math.round(tall)}px보다 낮아요. 배경과 비슷한 색인 위쪽이 지워졌을 수 있어요. 뾰족한 지붕이라 원래 낮은 거면 괜찮아요. 10%는 임시 값이라 판정에는 쓰지 않아요`);
   if (check) notes.push(`확인 필요: ${check}`); else if (again) notes.push(`다시 재니 ${n2(again.left!.angle)}도, ${n2(again.right!.angle)}도, 바닥 ${again.cells!.map(n2).join('×')}칸이에요`);
   else notes.push(`알림: 줄인 그림(${s.image.width}×${s.image.height}px)에서는 바닥 변을 다시 재지 못했어요. 판정은 원본에서 잰 값이에요. 그림이 작거나 모서리가 둥글면 못 재요`);
+  notes.push(...notices.map(n => `알림: ${n}`));
   // 준 칸 수와의 차이는 칸으로 적어요. 픽셀로는 바닥 한 칸이 클수록 커 보여서, 판정이 아니라 알림이에요
-  const far = Math.max(...s.cells.map((c, k) => Math.abs(c - foot[k]))); if (!check && far * W / 2 >= 1) notes.push(`알림: 그림의 바닥은 ${s.cells.map(n2).join('×')}칸 비율이에요. 준 ${foot[0]}×${foot[1]}칸과 가장 큰 차이가 ${n2(far)}칸(이 크기에서 ${Math.round(far * W / 2)}px)이에요. 5%(임시) 안이라 그대로 맞췄어요`);
+  const far = Math.max(...s.cells.map((c, k) => Math.abs(c - foot[k]))); if (!check && s.uneven <= UNEVEN && far * W / 2 >= 1) notes.push(`알림: 그림의 바닥은 ${s.cells.map(n2).join('×')}칸 비율이에요. 준 ${foot[0]}×${foot[1]}칸과 가장 큰 차이가 ${n2(far)}칸(이 크기에서 ${Math.round(far * W / 2)}px)이에요. 5%(임시) 안이라 그대로 맞췄어요`);
   // 높이는 줄인 뒤의 칸으로 말해요. 준 값이 있으면 그 값을 저장하고, 잰 값은 견줘 보라고 알려요 (검수 P36)
   const side = r.heights && r.heights.side !== null ? r.heights.side * s.scale / zPx : null, top = r.heights ? r.heights.top * s.scale / zPx : null, agree = side !== null && top !== null && Math.abs(side - top) <= HEIGHT_AGREE, given = foot[2] ?? null, height = { given, side, top, saved: given ?? (agree ? +top!.toFixed(2) : null) };
   const measured = top === null ? '' : side === null ? `가장 높은 점까지 ${n2(top)}칸` : `옆 모서리로 ${n2(side)}칸, 가장 높은 점으로 ${n2(top)}칸`;
@@ -164,7 +167,7 @@ export function spriteOne(image: Image, r: LookResult, foot: number[], W: number
   notes.push(...cleanupNotes(s));
   if (s.scale > 1) notes.push(`알림: 원본이 작아서 ${s.scale.toFixed(2)}배로 키웠어요. 흐려 보일 수 있어요`);
   // 다시 잰 기준점이 아니라 원본에서 잰 기준점을 옮긴 값을 써요
-  return { sprite: s, check, notes, height, again: { ...(again ?? r), anchor: s.anchor, verdict: '합격' } };
+  return { sprite: s, check, notices, notes, height, again: { ...(again ?? r), anchor: s.anchor, verdict: '합격' } };
 }
 
 /** 구멍, 배경 빼기, 남은 배경색에 대한 알림. 물체와 세워 두는 그림이 함께 써요 */
