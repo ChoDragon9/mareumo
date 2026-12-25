@@ -4,7 +4,7 @@
 import { EPS, type Grid, type Vec3 } from './coords.ts';
 import type { Box } from './occlude.ts';
 import { solveOrder, type Thing } from './order.ts';
-import { makeSpotTester, standAt, type WalkIn } from './walk-in.ts';
+import { standAt, walkIn, type WalkIn } from './walk-in.ts';
 
 export interface Piece { id: string; owner: string; boxes: Box[] }
 export interface Cut {
@@ -72,20 +72,18 @@ function untie(g: Grid, parts: Part[]): Part[] {
   return parts;
 }
 
-export function planCuts(g: Grid, things: Thing[], knots: string[][], walk?: WalkIn): CutPlan {
+export function planCuts(g: Grid, things: Thing[], knots: string[][], walk?: WalkIn, within: Pick<NonNullable<Parameters<typeof walkIn>[3]>, 'area' | 'only'> = {}): CutPlan {
   const byId = new Map(things.map(t => [t.id, t])), used = new Set(byId.keys());
   let parts: Part[] = things.map(t => ({ owner: t.id, boxes: t.boxes }));
   for (const knot of knots) { const k = new Set(knot), mine = parts.filter(p => k.has(p.owner)); parts = [...parts.filter(p => !k.has(p.owner)), ...untie(g, mine)]; }
-  // 사람이 섰을 때 묶이는 자리: 자르면 관계가 줄기만 하니 처음에 걸린 자리만 다시 보면 돼요
-  const badSpots = (list: Part[]) => { const t = name(list), test = makeSpotTester(g, t, walk!.size), at = new Map(t.map((v, i) => [v.id, i])); return (x: number, y: number) => { const r = test(x, y); return r === 'blocked' ? [] : r.map(id => at.get(id)!); }; };
-  if (walk) for (let test = badSpots(parts), i = 0; i < walk.bad.length;) {
-    const [x, y] = walk.bad[i].at, hit = test(x, y); if (!hit.length) { i++; continue; }
-    const mine = hit.map(n => parts[n]), rest = parts.filter(p => !mine.includes(p));
-    parts = [...rest, ...untie(g, [...mine, { owner: '\0walker', boxes: [standAt(x, y, walk.size)], locked: true }]).filter(p => !p.locked)];
-    test = badSpots(parts);
+  // 사람이 서면 묶이는 자리: 자르면 새 면이 생겨 조각이 더 잘게 나뉘니, 자를 때마다 다시 풀어요
+  const spot = (list: Part[]) => { const t = name(list), at = new Map(t.map((v, i) => [v.id, i])), b = walkIn(g, t, walk!.size, { ...within, firstOnly: true }).bad[0]; return b ? { at: b.at, members: b.with.map(id => at.get(id)!) } : null; };
+  if (walk) for (let hit = spot(parts); hit; hit = spot(parts)) {
+    const mine = hit.members.map(n => parts[n]), rest = parts.filter(p => !mine.includes(p));
+    parts = [...rest, ...untie(g, [...mine, { owner: '\0walker', boxes: [standAt(...hit.at, walk.size)], locked: true }]).filter(p => !p.locked)];
   }
   // 먼저 자른 것이 나중에 보니 필요 없었으면 도로 붙여요
-  const fine = (list: Part[]) => { if (knotted(g, list).members.length) return false; if (!walk) return true; const test = badSpots(list); return walk.bad.every(b => !test(...b.at).length); };
+  const fine = (list: Part[]) => !knotted(g, list).members.length && (!walk || !spot(list));
   for (let again = true; again;) {
     again = false;
     search: for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) if (parts[i].owner === parts[j].owner) {

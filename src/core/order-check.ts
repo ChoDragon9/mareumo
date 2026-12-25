@@ -3,11 +3,15 @@ import type { Grid, Vec3 } from './coords.ts';
 import type { Box } from './occlude.ts';
 import { anchorPoint, solveOrder, type OrderResult } from './order.ts';
 import { walkIn, type WalkIn } from './walk-in.ts';
-import { countDiff, drawBoxes, paint, truth, unionRect, type Layer, type RGB, type Rect } from './raster.ts';
+import { countDiff, drawBoxes, paint, screenRect, truth, unionRect, type Layer, type RGB, type Rect } from './raster.ts';
 
 export interface Placed { id: string; boxes: Box[]; sprite?: { anchor: [number, number]; image: { width: number; height: number; data: Uint8Array } } }
 export interface Unsure { a: string; b: string; pixels: number; from: string[] }
-export interface Drawn { view: Rect; layers: Map<string, Layer>; boxLayers: Map<string, Layer>; truth: Uint8Array }
+/** huge면 장면이 너무 커서 한 장으로 그리지 않은 거예요 (truth가 비어 있어요) */
+export interface Drawn { view: Rect; layers: Map<string, Layer>; boxLayers: Map<string, Layer>; truth: Uint8Array; huge: boolean }
+/** 한 장으로 그릴 수 있는 가장 큰 점 수. 메모리를 지키려는 값이고 합격선이 아니에요 */
+export const MAX_PIXELS = 40_000_000;
+export class TooBig extends Error {}
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -26,9 +30,11 @@ export function placeSprite(g: Grid, o: Placed): Layer {
 export function drawAll(g: Grid, objects: Placed[], colorKey: (id: string) => string = id => id): Drawn {
   const sorted = [...objects].sort((a, b) => cmp(a.id, b.id)), layers = new Map<string, Layer>(), boxLayers = new Map<string, Layer>();
   const keys = [...new Set(sorted.map(o => colorKey(o.id)))];
+  for (const o of sorted) { const q = screenRect(g, o.boxes); if (q.w * q.h > MAX_PIXELS) throw new TooBig(`물체 "${o.id}"의 화면 크기가 ${q.w}×${q.h}px이에요`); }
   sorted.forEach(o => { const L = drawBoxes(g, o.boxes, hue(keys.indexOf(colorKey(o.id)))); boxLayers.set(o.id, L); layers.set(o.id, o.sprite ? placeSprite(g, o) : L); });
   const view = unionRect([...layers.values(), ...boxLayers.values()]);
-  return { view, layers, boxLayers, truth: truth(view, [...boxLayers.values()]) };
+  const huge = view.w * view.h > MAX_PIXELS;
+  return { view, layers, boxLayers, truth: huge ? new Uint8Array(0) : truth(view, [...boxLayers.values()]), huge };
 }
 
 /** 나2: 순서대로 덮어 그린 상자 그림이 참값과 몇 점이나 다른지 */
@@ -71,5 +77,5 @@ export interface OrderReport extends OrderResult { verdict: '합격' | '불합�
 export function checkOrder(g: Grid, objects: Placed[], walker?: Vec3): OrderReport {
   const r = solveOrder(g, objects), drawn = drawAll(g, objects), unsure = findUnsure(objects, drawn, r);
   const walk = walker ? walkIn(g, objects, walker) : null, failed = r.knots.length > 0 || r.overlaps.length > 0 || !!walk?.bad.length;
-  return { ...r, unsure, outside: measureOutside(objects, drawn), walk, drawn, diffPixels: r.order && !r.overlaps.length && !r.flatTies.length ? paintDiff(drawn, r.order) : null, verdict: failed ? '불합격' : unsure.length || r.flatTies.length ? '확인 필요' : '합격' };
+  return { ...r, unsure, outside: measureOutside(objects, drawn), walk, drawn, diffPixels: r.order && !r.overlaps.length && !r.flatTies.length && !drawn.huge ? paintDiff(drawn, r.order) : null, verdict: failed ? '불합격' : unsure.length || r.flatTies.length ? '확인 필요' : '합격' };
 }

@@ -1,6 +1,6 @@
 // 장면 파일 읽기와 확인 (기준표 3절, 나7). 빠진 정보는 짐작해서 채우지 않고 어느 물체의 무엇인지 알려요.
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { naturalZPx, pitchOf, slopeOf, type Grid, type Vec3, type View } from '../core/coords.ts';
 import type { Box } from '../core/occlude.ts';
 import { PngError, readPng, type Image } from './png.ts';
@@ -31,6 +31,7 @@ export function loadScene(file: string): Scene {
 export function parseScene(raw: any, file = '장면.json'): Scene {
   const bad: string[] = [], notes: string[] = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new InputError(['장면 파일의 맨 바깥은 { } 이어야 해요']);
+  raw = expandProps(structuredClone(raw), file, bad);
   const known = (o: any, keys: string[], where: string) => { for (const k of Object.keys(o)) if (!keys.includes(k)) notes.push(`${where}의 "${k}"은(는) 모르는 항목이라 쓰지 않았어요`); };
   known(raw, ['view', 'tile', 'zPx', 'objects', 'walker', 'map', 'start', 'targets'], '장면');
 
@@ -102,6 +103,24 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
   });
   if (bad.length) throw new InputError(bad);
   return { grid: { view, W, H, zPx }, objects, ...(walker ? { walker } : {}), notes, file, raw };
+}
+
+/** "prop": 이름을 물체 정보 목록(props)에서 찾아 상자와 그림으로 바꿔 넣어요. 목록은 장면에 바로 적거나 파일 이름으로 적어요. */
+function expandProps(raw: any, file: string, bad: string[]): any {
+  let props = raw.props, base = dirname(file); delete raw.props;
+  if (typeof props === 'string') {
+    const path = resolve(base, props);
+    try { const v = JSON.parse(readFileSync(path, 'utf8')); props = v?.props ?? v; base = dirname(path); } catch (e: any) { bad.push(e.code === 'ENOENT' ? `props 파일이 없어요: ${props}` : `props 파일을 읽지 못했어요: ${props} (${e.message})`); props = {}; }
+  }
+  if (props !== undefined && (!props || typeof props !== 'object' || Array.isArray(props))) { bad.push('props는 { 이름: 정보 } 모양이거나 파일 이름이어야 해요'); props = {}; }
+  if (Array.isArray(raw.objects)) for (const [i, o] of raw.objects.entries()) {
+    if (!o || typeof o !== 'object' || o.prop === undefined) continue; const who = typeof o.id === 'string' ? `물체 "${o.id}"` : `${i + 1}번째 물체`;
+    const p = props && typeof o.prop === 'string' && Object.hasOwn(props, o.prop) ? props[o.prop] : null; if (!p) bad.push(`${who}이 부르는 prop "${o.prop}"이(가) props에 없어요`);
+    else if (o.boxes !== undefined || o.sprite !== undefined) bad.push(`${who}에 prop과 boxes나 sprite를 함께 적었어요. 하나만 적어 주세요`);
+    else { if (Array.isArray(p.boxes) && p.boxes.some((b: any) => Array.isArray(b?.size) && b.size[2] === null)) bad.push(`prop "${o.prop}"의 높이가 비어 있어요. size의 세 번째 값에 높이를 칸 수로 적어 주세요`); o.boxes = p.boxes; if (p.file !== undefined) o.sprite = { file: typeof p.file === 'string' ? relative(dirname(file), resolve(base, p.file)) : p.file, ...(p.anchor === undefined ? {} : { anchor: p.anchor }) }; if (p.solid !== undefined && o.solid === undefined) o.solid = p.solid; }
+    delete o.prop;
+  }
+  return raw;
 }
 
 export const describeGrid = (g: Grid): string => {

@@ -1,4 +1,7 @@
+import { guideCommand } from './commands/guide.ts';
+import { lookCommand } from './commands/look.ts';
 import { orderCommand } from './commands/order.ts';
+import { TooBig } from './core/order-check.ts';
 import { InputError } from './io/scene.ts';
 import { EXIT, type Outcome } from './report.ts';
 
@@ -7,6 +10,11 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 쓰는 법
   mareumo order <장면.json> [--out 폴더] [--json]
       물체들의 앞뒤 순서를 풀고, 못 푸는 배치와 흔한 정렬이 틀리는 곳을 알려요
+  mareumo look <그림.png...> [--tile 64x32 | --scene 장면.json] [--kind object|floor] [--fix 폴더] [--save props.json]
+      받은 그림이 바닥 격자의 각도에 맞는지 재고, 기준점과 칸 수를 알려요. --fix는 고칠 수 있는 그림을 고쳐 저장하고,
+      --save는 잰 값을 장면에서 불러 쓸 수 있게 저장해요
+  mareumo guide --footprint 2x3x1.5 [--tile 64x32] --out 폴더
+      그림을 받기 전에 AI에게 함께 줄 밑그림과 요청 문장을 만들어요
 
 모든 명령에 쓰는 것
   --out 폴더   결과 그림(PNG)과 데이터(JSON)를 저장해요
@@ -14,9 +22,11 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 
 종료 코드: 합격 0, 불합격 1, 확인 필요 2, 입력 오류나 판정 못 함 3`;
 
-type Command = (file: string, out: string | null, opts: Map<string, string>) => Outcome;
-const COMMANDS: Record<string, { run: Command; needs: string; options: string[] }> = {
-  order: { run: (f, o) => orderCommand(f, o), needs: '장면 파일', options: [] },
+type Command = (files: string[], out: string | null, opts: Record<string, string>) => Outcome;
+const COMMANDS: Record<string, { run: Command; needs: string; options: string[]; many?: boolean }> = {
+  order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일', options: [] },
+  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save'], many: true },
+  guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile'] },
 };
 
 export function main(argv: string[], print: (s: string) => void = s => console.log(s)): number {
@@ -40,14 +50,19 @@ export function main(argv: string[], print: (s: string) => void = s => console.l
       opts.set(key, rest[++i]);
     } else files.push(a);
   }
-  if (files.length !== 1) return fail([files.length ? `${cmd.needs}은(는) 하나만 적어 주세요 (지금 ${files.length}개)` : `${cmd.needs}을(를) 적어 주세요`]);
+  if (!cmd.needs && files.length) return fail([`${name} 명령은 파일을 받지 않아요 (지금 ${files.join(', ')})`]);
+  if (cmd.needs && (!files.length || (files.length > 1 && !cmd.many))) return fail([files.length ? `${cmd.needs}은(는) 하나만 적어 주세요 (지금 ${files.length}개)` : `${cmd.needs}을(를) 적어 주세요`]);
   try {
-    const r = cmd.run(files[0], opts.get('out') ?? null, opts);
+    const r = cmd.run(files, opts.get('out') ?? null, Object.fromEntries(opts));
     if (json) print(JSON.stringify(r.json, null, 2));
     else print([...r.text, ...(r.files.length ? ['', `저장한 파일: ${r.files.join(', ')}`] : [])].join('\n'));
     return EXIT[r.verdict];
   } catch (e) {
     if (e instanceof InputError) return fail(e.problems);
-    throw e;
+    // 툴이 고장 난 것과 장면이 틀린 것(1)을 비서가 가를 수 있게, 어떤 오류든 3으로 끝내요 (검수 P15)
+    if (e instanceof TooBig) return fail([`${e.message}. at과 boxes에 픽셀을 적지 않았는지 봐 주세요. 단위는 칸이에요`]);
+    const err = e as NodeJS.ErrnoException;
+    if (err.code === 'EEXIST' || err.code === 'ENOTDIR' || err.code === 'EACCES' || err.code === 'EROFS' || err.code === 'ENOSPC') return fail([`결과를 저장하지 못했어요: ${err.path ?? ''} (${{ EEXIST: '같은 이름의 파일이 이미 있어서 폴더를 만들 수 없어요', ENOTDIR: '경로 중간에 파일이 있어요', EACCES: '쓸 권한이 없어요', EROFS: '읽기 전용이에요', ENOSPC: '저장 공간이 없어요' }[err.code]})`]);
+    return fail([`mareumo가 고장 났어요. 판정이 아니에요. 쓴 명령과 파일을 알려 주세요: ${err.message}`]);
   }
 }

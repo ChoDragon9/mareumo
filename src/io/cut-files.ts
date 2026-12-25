@@ -26,18 +26,23 @@ export function splitSprite(g: Grid, o: SceneObject, pieces: Piece[]): { image: 
   });
 }
 
+/** 파일에 쓸 수 없는 글자를 바꾸고, 이미 쓴 이름이면 번호를 붙여요. 맥과 윈도우는 대소문자를 가리지 않아서 소문자로 견줘요. */
+export function freeName(id: string, taken: Set<string>): string {
+  const base = id.replace(/[\\/:*?"<>|\0]/g, '-'); let name = base; for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${base}-${n}`; taken.add(name.toLowerCase()); return `${name}.png`;
+}
+
 const tidy = (v: number) => +v.toFixed(9);
 
 /** 자른 장면 파일을 쓰고 경로를 돌려줘요. 원래 장면은 건드리지 않아요. */
 export function writeCutScene(scene: Scene, plan: CutPlan, out: string): string[] {
-  const files: string[] = [], raw = structuredClone(scene.raw), next: unknown[] = []; mkdirSync(out, { recursive: true });
+  const files: string[] = [], taken = new Set<string>(), raw = structuredClone(scene.raw), next: unknown[] = []; mkdirSync(out, { recursive: true });
   for (const o of raw.objects) {
     const src = scene.objects.find(s => s.id === o.id)!, pieces = plan.pieces.filter(p => p.owner === o.id);
     if (!pieces.length) { if (o.sprite) o.sprite.file = relative(out, src.sprite!.path); next.push(o); continue; }
     const cut = src.sprite ? splitSprite(scene.grid, src, pieces) : null;
     pieces.forEach((p, n) => {
       const item: any = { id: p.id, at: o.at, boxes: p.boxes.map(b => ({ from: b.lo.map((v, k) => tidy(v - src.at[k])), size: b.hi.map((v, k) => tidy(v - b.lo[k])) })) };
-      if (cut) { const file = `${p.id.replace(/[\\/:*?"<>|]/g, '-')}.png`; writePng(join(out, file), cut[n].image); files.push(join(out, file)); item.sprite = { file, anchor: cut[n].anchor.map(tidy) }; }
+      if (cut) { const file = freeName(p.id, taken); writePng(join(out, file), cut[n].image); files.push(join(out, file)); item.sprite = { file, anchor: cut[n].anchor.map(tidy) }; }
       next.push(item);
     });
   }

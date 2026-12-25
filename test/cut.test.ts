@@ -10,6 +10,7 @@ import { boxesOverlap, type Box } from '../src/core/occlude.ts';
 import { checkOrder, drawAll, placeSprite } from '../src/core/order-check.ts';
 import { solveOrder, type Thing } from '../src/core/order.ts';
 import { drawBoxes, paint, unionRect } from '../src/core/raster.ts';
+import { freeName } from '../src/io/cut-files.ts';
 import { newImage, writePng } from '../src/io/png.ts';
 import { loadScene } from '../src/io/scene.ts';
 
@@ -79,3 +80,4 @@ test('나6 그림까지 잘라요: 조각을 모으면 원래 그림과 똑같�
   for (let y = 0; y < C.h; y++) for (let x = 0; x < C.w; x++) { const i = y * C.w + x; if (C.depth[i] === -Infinity) continue; const wx = x + C.x - W.x, wy = y + C.y - W.y, wd = wx >= 0 && wy >= 0 && wx < W.w && wy < W.h ? W.depth[wy * W.w + wx] : -Infinity; if (C.depth[i] > wd) want++; const o = ((y + C.y - r.drawn.view.y) * r.drawn.view.w + x + C.x - r.drawn.view.x) * 4; if (scenePx[o] === C.rgba[i * 4] && scenePx[o + 1] === C.rgba[i * 4 + 1] && scenePx[o + 2] === C.rgba[i * 4 + 2]) seen++; }
   assert.ok(want > 100); assert.equal(seen, want);
 });
+test('검수 P17: 조각 그림의 이름이 겹치지 않아요 (못 쓰는 글자, 대소문자)', () => { const taken = new Set<string>(); assert.deepEqual(['벽/1_1', '벽:1_1', 'Wall', 'wall', 'WALL'].map(v => freeName(v, taken)), ['벽-1_1.png', '벽-1_1-2.png', 'Wall.png', 'wall-2.png', 'WALL-3.png']); });

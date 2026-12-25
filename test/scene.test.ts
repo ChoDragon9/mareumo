@@ -41,12 +41,17 @@ test('나8 물체마다 상자 윤곽 밖의 픽셀 수와 비율을 늘 적어�
   const s = (ax: number) => { const v = parseScene({ objects: [one({ sprite: { file: 'fit.png', anchor: [ax, 72] } })] }, join(dir, 's.json')); return checkOrder(v.grid, v.objects).outside[0]; };
   assert.equal(s(32).id, 'a'); assert.ok(s(32).percent < 5, `${s(32).percent}`); assert.ok(s(48).percent > 20, `${s(48).percent}`);
 });
-test('나10 walker가 없으면 검사하지 않았다고 적어요', () => { const r = cli({ objects: [one()] }); assert.equal(r.status, 0); assert.match(r.stdout, /걸어 들어가는 검사는 하지 않았어요/); assert.match(cli({ walker: { size: [0.5, 0.5, 1.5] }, objects: [one()] }).stdout, /이보다 좁은 자리는 놓칠 수 있어요/); });
-test('그림에 번호만 적힌 물체는 글과 JSON에서 무엇인지 알려 줘요', () => { const r = cli({ objects: [one({ id: '나무' }), one({ id: 'b', at: [3, 0, 0] })] }, '--out', join(dir, 'ko')); assert.match(r.stdout, /그림의 번호: 1 = 나무/); assert.equal(JSON.parse(readFileSync(join(dir, 'ko/order.json'), 'utf8')).labels['나무'], '1'); });
+test('나10 walker가 없으면 검사하지 않았다고 적어요', () => { const r = cli({ objects: [one()] }); assert.equal(r.status, 0); assert.match(r.stdout, /걸어 들어가는 검사는 하지 않았어요/); assert.match(cli({ walker: { size: [0.5, 0.5, 1.5] }, objects: [one()] }).stdout, /조각을 모두 봤어요/); });
+test('그림에 번호만 적힌 물체는 글과 JSON에서 무엇인지 알려 줘요', () => { const r = cli({ objects: [one({ id: '樹' }), one({ id: 'b', at: [3, 0, 0] })] }, '--out', join(dir, 'ko')); assert.match(r.stdout, /그림의 번호: 1 = 樹/); assert.equal(JSON.parse(readFileSync(join(dir, 'ko/order.json'), 'utf8')).labels['樹'], '1'); assert.doesNotMatch(cli({ objects: [one({ id: '나무' })] }, '--out', join(dir, 'ko2')).stdout, /그림의 번호/); });
 test('명령줄: 종료 코드와 저장한 파일', () => {
   const good = cli({ objects: [one(), one({ id: 'b', at: [2, 0, 0] })] }, '--out', join(dir, 'out')); assert.equal(good.status, 0, good.stderr); assert.match(good.stdout, /^합격/);
   const data = JSON.parse(readFileSync(join(dir, 'out/order.json'), 'utf8')); assert.equal(data.verdict, '합격'); assert.equal(data.diffPixels, 0); assert.equal(data.order.length, 2); assert.ok(readPng(join(dir, 'out/order.png')).width > 100);
   const knot = cli({ objects: [one({ id: 'wall', boxes: [{ from: [0, 0, 0], size: [1, 3, 2] }, { from: [1, 2, 0], size: [2, 1, 2] }] }), one({ id: 'crate', at: [1, 1, 0] })] }, '--out', join(dir, 'knot')); assert.equal(knot.status, 1); assert.match(knot.stdout, /^불합격/); assert.match(knot.stdout, /crate, wall/); assert.ok(existsSync(join(dir, 'knot/order.png')));
   const bad = cli({ objects: [{ id: 'x' }] }, '--json'); assert.equal(bad.status, 3); assert.equal(JSON.parse(bad.stdout).verdict, '입력 오류'); assert.equal(cli('{ "objects": [').status, 3);
   assert.equal(spawnSync(process.execPath, [CLI, 'nope']).status, 3); assert.equal(spawnSync(process.execPath, [CLI, 'order']).status, 3); assert.equal(spawnSync(process.execPath, [CLI, '--help']).status, 0);
+});
+test('검수 P15: 칸 대신 픽셀을 적어도 순서와 JSON은 나오고, 툴이 멈춰도 종료 코드는 1이 아니라 3이에요', () => {
+  const r = cli({ walker: { size: [0.5, 0.5, 1.5] }, objects: [one(), one({ id: 'b', at: [3200, 1600, 0] })] }, '--out', join(dir, 'px')); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, /단위는 칸이에요/); assert.ok(existsSync(join(dir, 'px/order.json')) && !existsSync(join(dir, 'px/order.png')));
+  const big = cli({ objects: [one({ boxes: [{ from: [0, 0, 0], size: [3200, 1600, 5] }] })] }); assert.equal(big.status, 3); assert.match(big.stdout, /단위는 칸이에요/);
+  writeFileSync(join(dir, 'file'), ''); const busy = cli({ objects: [one()] }, '--out', join(dir, 'file')); assert.equal(busy.status, 3); assert.match(busy.stdout, /저장하지 못했어요/); assert.equal(busy.stderr, '');
 });
