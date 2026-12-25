@@ -56,3 +56,66 @@ test('명령줄 floor: 종료 코드, 만들기, 30도 타일은 look을 권해�
   const white = rows(both(2, 62, true), 64); for (let i = 0; i < white.data.length; i += 4) if (!white.data[i + 3]) white.data.set([255, 255, 255, 255], i); writePng(join(dir, 'white.png'), white as any); const w = run('white.png'); assert.equal(w.status, 2); assert.match(w.stdout, /투명하지 않아서/);
   assert.equal(run('풀.png', '--from', 'square').status, 3); assert.equal(run('gap.png', '--tile', '63x32').status, 3); assert.equal(run('gap.png', '--tile', '32x32').status, 3); assert.equal(run('no.png').status, 3);
 });
+
+// ---- 네모 무늬 손보기와 큰 타일 (검수 P37, P38) ----
+import { floorCommand } from '../src/commands/floor.ts';
+import { findSpots, mendSeams, patchSpots, squareSeams } from '../src/core/floor.ts';
+import { toScreen } from '../src/core/coords.ts';
+import { floorSpots } from '../src/core/world.ts';
+import { InputError } from '../src/io/scene.ts';
+
+/** 풀밭 같은 고운 무늬: 양 끝이 이어지는 큰 물결 위에 점마다 다른 잔무늬 */
+function grass(seed: number, wrap: boolean, S = 256) { const img = pattern(seed, wrap, S), r = random(seed + 77); for (let i = 0; i < S * S; i++) { const n = (r() - 0.5) * 36; for (let k = 0; k < 3; k++) img.data[i * 4 + k] = Math.max(0, Math.min(255, img.data[i * 4 + k] + n)); } return img; }
+/** 구석에 밝은 별 표시를 그려요 (AI 그림의 표시 흉내) */
+function star(img: any, cx: number, cy: number, R = 12) { const out = { ...img, data: new Uint8Array(img.data) }; for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (Math.sqrt(Math.abs(x)) + Math.sqrt(Math.abs(y)) <= Math.sqrt(R) * 1.05) { const i = ((cy + y) * img.width + cx + x) * 4; for (let k = 0; k < 3; k++) out.data[i + k] = Math.round(out.data[i + k] * 0.3 + 235 * 0.7); } return out; }
+
+test('P37 안 이어지는 무늬를 이으면 이음새가 안쪽보다 튀지 않고, 가운데는 그대로예요', () => {
+  for (const seed of [1, 2, 3]) {
+    const src = grass(seed, false), before = squareSeams(src), out = mendSeams(src), after = squareSeams(out); assert.ok(before.some(s => s.stands), '시험 무늬가 안 이어져야 해요');
+    for (const s of after) assert.ok(!s.stands, `${s.side}: ${s.seam} / ${s.worstInside}`);
+    // 띠(한 변의 8분의 1) 밖은 한 점도 바뀌지 않아요
+    for (let y = 40; y < 216; y += 7) for (let x = 40; x < 216; x += 5) for (let k = 0; k < 3; k++) assert.equal(out.data[(y * 256 + x) * 4 + k], src.data[(y * 256 + x) * 4 + k]);
+    // 섞인 띠가 흐려지지 않아요: 띠 안의 이웃 차이 평균이 가운데의 80% 이상이에요 (그냥 섞으면 이 무늬에서는 70%쯤으로 떨어져요)
+    const rough = (x0: number, x1: number) => { let s = 0, n = 0; for (let y = 60; y < 200; y++) for (let x = x0; x < x1; x++) { s += Math.abs(out.data[(y * 256 + x) * 4 + 1] - out.data[(y * 256 + x + 1) * 4 + 1]); n++; } return s / n; }; assert.ok(rough(8, 24) >= rough(100, 150) * 0.8, `${rough(8, 24)} / ${rough(100, 150)}`);
+  }
+});
+test('P37 틀린 예: 이미 이어지는 무늬와 얼룩 없는 무늬는 손대지 않아요', () => {
+  const ok = grass(5, true); assert.ok(squareSeams(ok).every(s => !s.stands)); assert.deepEqual(findSpots(ok), []);
+  const dir = mkdtempSync(join(tmpdir(), 'mend-')), file = join(dir, '풀.png'); writePng(file, ok);
+  const a = floorCommand(file, join(dir, 'a'), { from: 'square', tile: '64x32' }), b = floorCommand(file, join(dir, 'b'), { from: 'square', tile: '64x32', mend: '' }); assert.equal(a.verdict, '합격'); assert.equal(b.verdict, '합격');
+  assert.ok(!b.files.some(f => f.endsWith('.mended.png'))); assert.match(b.text.join('\n'), /손볼 얼룩이나 이음새가 없어서/); assert.deepEqual(readPng(join(dir, 'b', '풀.tile.png')).data, readPng(join(dir, 'a', '풀.tile.png')).data);
+});
+test('P37 무늬 속의 표시를 찾고, --mend가 덮어요. 안 덮으면 확인 필요예요', () => {
+  const clean = grass(7, false, 512), marked = star(clean, 450, 452, 20), spots = findSpots(marked); assert.deepEqual(findSpots(clean), []); assert.equal(spots.length, 1); const [x, y, w, h] = spots[0].at; assert.ok(x <= 450 && x + w >= 450 && y <= 452 && y + h >= 452 && w < 80 && h < 80, `${spots[0].at}`); assert.ok(spots[0].z > 5);
+  assert.deepEqual(findSpots(patchSpots(marked, spots)), []);
+  const dir = mkdtempSync(join(tmpdir(), 'spot-')), file = join(dir, '풀.png'); writePng(file, marked);
+  const a = floorCommand(file, join(dir, 'a'), { from: 'square', tile: '64x32' }); assert.equal(a.verdict, '확인 필요'); assert.match(a.text.join('\n'), /둘레와 다른 얼룩이 1곳 있어요/); assert.match(a.text.join('\n'), /--mend/);
+  const b = floorCommand(file, join(dir, 'b'), { from: 'square', tile: '64x32', mend: '' }); assert.equal(b.verdict, '합격', b.text.join('\n')); assert.ok(b.files.includes(join(dir, 'b', '풀.mended.png'))); assert.match(b.text.join('\n'), /얼룩 1곳을 무늬의 다른 곳으로 덮었어요/); assert.match(b.text.join('\n'), /양 끝을 섞어 이었어요/);
+  const mended = readPng(join(dir, 'b', '풀.mended.png')); assert.deepEqual(findSpots(mended), []); assert.ok(squareSeams(mended).every(s => !s.stands)); assert.deepEqual(readPng(file).data, marked.data, '받은 무늬는 그대로예요');
+  assert.equal((b.json as any).mended.spots.length, 1);
+});
+test('P37 틀린 예: 옵션을 잘못 쓰면 입력 오류예요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opt-')), file = join(dir, '풀.png'); writePng(file, grass(1, true, 64));
+  for (const [o, said] of [[{ mend: '' }, /--mend는 --from square와 함께/], [{ cover: '4' }, /--cover는 --from square와 함께/], [{ from: 'square', cover: '0' }, /1부터 64까지/], [{ from: 'square', cover: '3x4' }, /가로와 세로가 같아야/], [{ from: 'square', cover: '넷' }, /1부터 64까지/], [{ from: 'square', cover: '64', tile: '256x128' }, /너무 커요/]] as const) assert.throws(() => floorCommand(file, join(dir, 'out'), { ...o }), (e: any) => e instanceof InputError && said.test(e.message), JSON.stringify(o));
+});
+
+test('P38 --cover 4: 무늬 한 장이 4×4칸을 덮는 큰 타일이 되고, floorSpots의 자리에 깔면 빈틈도 겹침도 없어요', () => {
+  // 4×4로 나눈 무늬. 칸마다 색이 달라요
+  const S = 256, src = { width: S, height: S, data: new Uint8Array(S * S * 4) }, colorOf = (i: number, j: number) => [40 + i * 50, 40 + j * 50, 120]; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) src.data.set([...colorOf(Math.floor(x / 64), Math.floor(y / 64)), 255], (y * S + x) * 4);
+  const dir = mkdtempSync(join(tmpdir(), 'cover-')), file = join(dir, '판.png'); writePng(file, src);
+  const r = floorCommand(file, join(dir, 'out'), { from: 'square', tile: '64x32', cover: '4' }); assert.notEqual(r.verdict, '불합격', r.text.join('\n')); assert.equal((r.json as any).gap.pixels, 0); assert.equal((r.json as any).overlap.pixels, 0); assert.equal((r.json as any).cover, 4); assert.deepEqual((r.json as any).made_size, [256, 128]); assert.match(r.text.join('\n'), /한 장이 4×4칸/);
+  const tile = readPng(join(dir, 'out', '판.tile.png')), G = { view: 'diamond' as const, W: 64, H: 32, zPx: 1 }; assert.deepEqual([tile.width, tile.height], [256, 128]);
+  // 큰 타일 안에서 칸 (i, j)의 가운데는 무늬의 (i, j) 조각의 색이에요. --cover 없이 만들면 한 칸에 16색이 다 들어가요
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const [sx, sy] = toScreen(G, i + 0.5, j + 0.5), o = (Math.floor(sy) * 256 + Math.floor(sx + 128)) * 4; assert.deepEqual([...tile.data.subarray(o, o + 3)], colorOf(i, j), `${i},${j}`); }
+  const one = floorCommand(file, join(dir, 'one'), { from: 'square', tile: '64x32' }), small = readPng(join(dir, 'one', '판.tile.png')); assert.deepEqual([small.width, small.height], [64, 32]); const seen = new Set<string>(); for (let i = 0; i < small.data.length; i += 4) if (small.data[i + 3] === 255) seen.add(`${small.data[i]},${small.data[i + 1]}`); assert.ok(seen.size >= 16, `${seen.size}`); assert.notEqual(one.verdict, '불합격');
+  // 8×8칸 지도에 깔기: 지도 안의 모든 점이 꼭 한 번 칠해져요
+  const count = (cover: number, spots = floorSpots(G, [8, 8], cover)) => { const w = 8 * 64, h = 8 * 32, n = new Uint8Array(w * h); for (const s of spots) for (let y = 0; y < tile.height; y++) for (let x = 0; x < tile.width; x++) if (tile.data[(y * tile.width + x) * 4 + 3] === 255) { const X = s.x + x + w / 2, Y = s.y + y; if (X >= 0 && Y >= 0 && X < w && Y < h) n[Y * w + X]++; } let holes = 0, twice = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const u = (x + 0.5 - w / 2) / 32, v = (y + 0.5) / 16, tx = (u + v) / 2, ty = (v - u) / 2; if (tx <= 0.02 || ty <= 0.02 || tx >= 7.98 || ty >= 7.98) continue; if (!n[y * w + x]) holes++; if (n[y * w + x] > 1) twice++; } return { holes, twice, spots: spots.length }; };
+  assert.deepEqual(count(4), { holes: 0, twice: 0, spots: 4 });
+  // 틀린 예: 4칸짜리 타일을 3칸마다 깔면 겹치고, 5칸마다 깔면 틈이 나요. 같은 검사가 잡아요
+  assert.ok(count(3).twice > 1000); assert.ok(count(5).holes > 1000);
+  assert.throws(() => floorSpots(G, [8, 8], 0)); assert.throws(() => floorSpots(G, [8, 8], 1.5)); assert.throws(() => floorSpots(G, [8, NaN] as any, 4));
+});
+test('P38 무늬가 바닥 한 칸보다 훨씬 크면 --cover를 알려 줘요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'big-')), file = join(dir, '풀.png'); writePng(file, grass(3, true, 512));
+  assert.match(floorCommand(file, join(dir, 'a'), { from: 'square', tile: '64x32' }).text.join('\n'), /--cover 4처럼/); assert.doesNotMatch(floorCommand(file, join(dir, 'b'), { from: 'square', tile: '64x32', cover: '4' }).text.join('\n'), /--cover 4처럼/);
+});

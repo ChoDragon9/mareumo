@@ -9,7 +9,7 @@ export interface SceneObject {
   id: string; at: Vec3; boxes: Box[]; solid?: boolean;
   sprite?: { file: string; path: string; anchor: [number, number]; image: Image };
 }
-export interface Scene { grid: Grid; objects: SceneObject[]; walker?: { size: Vec3 }; map?: { size: [number, number] }; start?: [number, number]; targets: { id: string; at: [number, number] }[]; notes: string[]; file: string; raw: any }
+export interface Scene { grid: Grid; objects: SceneObject[]; walker?: { size: Vec3 }; map?: { size: [number, number] }; start?: [number, number]; targets: { id: string; at: [number, number] }[]; /** 게임이 주인공을 가리는 물체를 흐리게 그리는가 (검수 P39) */ hiders?: 'fade' | 'solid'; notes: string[]; file: string; raw: any }
 
 /** 입력이 틀렸을 때. 찾은 것을 모두 담아요. */
 export class InputError extends Error {
@@ -33,7 +33,10 @@ export function parseScene(raw: any, file = '장면.json', allowEmpty = false): 
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new InputError(['장면 파일의 맨 바깥은 { } 이어야 해요']);
   raw = expandProps(structuredClone(raw), file, bad);
   const known = (o: any, keys: string[], where: string) => { for (const k of Object.keys(o)) if (!keys.includes(k)) notes.push(`${where}의 "${k}"은(는) 모르는 항목이라 쓰지 않았어요`); };
-  known(raw, ['view', 'tile', 'zPx', 'objects', 'walker', 'map', 'start', 'targets'], '장면');
+  known(raw, ['view', 'tile', 'zPx', 'objects', 'walker', 'map', 'start', 'targets', 'hiders', 'floor'], '장면');
+  let hiders: Scene['hiders']; if (raw.hiders !== undefined) { if (raw.hiders === 'fade' || raw.hiders === 'solid') hiders = raw.hiders; else bad.push(`hiders는 "fade"(게임이 가리는 물체를 흐리게 그려요)나 "solid"(그대로 그려요)여야 해요 (지금 ${show(raw.hiders)})`); }
+  // floor는 게임이 바닥을 까는 데 쓰는 항목이에요. 검사에는 쓰지 않고 모양만 봐요
+  if (raw.floor !== undefined) { const f = raw.floor; if (!f || typeof f !== 'object' || Array.isArray(f) || typeof f.file !== 'string' || !f.file) bad.push(`floor는 { "file": "바닥.png", "cover": 4 } 모양이어야 해요 (지금 ${show(f)})`); else { known(f, ['file', 'cover'], 'floor'); if (f.cover !== undefined && !(Number.isInteger(f.cover) && f.cover >= 1)) bad.push(`floor의 cover는 타일 한 장이 덮는 칸 수(1 이상의 정수)여야 해요 (지금 ${show(f.cover)})`); } }
 
   let view: View = 'diamond';
   if (raw.view !== undefined) { if (raw.view === 'diamond' || raw.view === 'square') view = raw.view; else bad.push(`view는 "diamond"나 "square"여야 해요 (지금 ${show(raw.view)})`); }
@@ -111,7 +114,7 @@ export function parseScene(raw: any, file = '장면.json', allowEmpty = false): 
     if (bad.length === before) objects.push({ id: o.id, at: o.at, boxes, ...(sprite ? { sprite } : {}), ...(o.solid === undefined ? {} : { solid: o.solid }) });
   });
   if (bad.length) throw new InputError(bad);
-  return { grid: { view, W, H, zPx }, objects, ...(walker ? { walker } : {}), ...(map ? { map } : {}), ...(start ? { start } : {}), targets, notes, file, raw };
+  return { grid: { view, W, H, zPx }, objects, ...(walker ? { walker } : {}), ...(map ? { map } : {}), ...(start ? { start } : {}), targets, ...(hiders ? { hiders } : {}), notes, file, raw };
 }
 
 /** "prop": 이름을 물체 정보 목록(props)에서 찾아 상자와 그림으로 바꿔 넣어요. 목록은 장면에 바로 적거나 파일 이름으로 적어요. */

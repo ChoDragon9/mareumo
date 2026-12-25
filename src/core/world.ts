@@ -14,6 +14,8 @@ export interface WorldOptions { view?: View; tile?: [number, number]; zPx?: numb
 /** order와 map이 읽는 장면 파일의 모양. 물체 정보(props)를 이름으로 불러 쓸 수 있어요 */
 export interface SceneData { view?: View; tile?: [number, number]; zPx?: number; map?: { size: [number, number] }; props?: PropList | string; objects: { id: string; at: Vec3; prop?: string; boxes?: BoxSpec[]; solid?: boolean; sprite?: { file: string; anchor: [number, number] } }[] }
 type PropList = Record<string, { file?: string; anchor?: [number, number]; boxes: BoxSpec[]; solid?: boolean }>;
+/** 그림 파일마다의 투명도. World.from에 주면 가려짐과 고르기를 그림의 점대로 재요 (검수 P40) */
+export type ImageList = Record<string, { width: number; height: number; alpha: ArrayLike<number> }>;
 
 interface Entry { o: WorldObject; boxes: Box[]; around: Box; screen: [number, number, number, number]; key: number; front: Set<string>; back: Set<string>; dirty: boolean; layer?: Layer }
 
@@ -50,13 +52,15 @@ export class World {
   }
 
   /** 검사한 장면 파일(JSON)과 물체 정보 파일을 그대로 읽어 세계를 만들어요 (라15). map의 size가 있으면 지도 끝도 막아요 */
-  static from(scene: SceneData, props?: PropList | { props: PropList }): World {
-    const inside = typeof scene.props === 'object' ? scene.props : undefined, given = props && 'props' in props && !Array.isArray((props as PropList).props?.boxes) ? (props as { props: PropList }).props : (props as PropList | undefined), list: PropList = { ...inside, ...given };
+  static from(scene: SceneData, props?: PropList | { props: PropList } | null, options: { images?: ImageList } = {}): World {
+    const images = options.images ?? {}, inside = typeof scene.props === 'object' ? scene.props : undefined, given = props && 'props' in props && !Array.isArray((props as PropList).props?.boxes) ? (props as { props: PropList }).props : (props as PropList | undefined), list: PropList = { ...inside, ...given };
     if (typeof scene.props === 'string' && !given) throw new Error(`장면이 물체 정보 파일 "${scene.props}"을(를) 불러요. 그 파일의 내용을 두 번째로 넣어 주세요: World.from(장면, 물체정보)`);
     const w = new World({ view: scene.view, tile: scene.tile, zPx: scene.zPx, ...(scene.map ? { limit: [0, 0, scene.map.size[0], scene.map.size[1]] } : {}) });
     for (const o of scene.objects) {
       const p = o.prop === undefined ? undefined : Object.hasOwn(list, o.prop) ? list[o.prop] : null; if (p === null) throw new Error(`물체 "${o.id}"이(가) 부르는 prop "${o.prop}"이(가) 물체 정보에 없어요`); if (w.#all.has(o.id)) throw new Error(`id "${o.id}"이(가) 겹쳐요`);
-      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor; w.put({ id: o.id, at: o.at, boxes: (o.boxes ?? p?.boxes)!, ...(solid === undefined ? {} : { solid }), ...(file === undefined ? {} : { file }), ...(anchor === undefined ? {} : { anchor }) });
+      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor, im = file !== undefined && Object.hasOwn(images, file) ? images[file] : undefined;
+      if (im && !anchor) throw new Error(`물체 "${o.id}"의 그림 "${file}"에 anchor가 없어서 투명도를 놓을 자리를 알 수 없어요`); if (im && !(im.width > 0 && im.height > 0 && im.alpha?.length === im.width * im.height)) throw new Error(`그림 "${file}"의 투명도는 가로 × 세로(${im.width}×${im.height})개의 값이어야 해요 (지금 ${im.alpha?.length ?? '없음'}개)`);
+      w.put({ id: o.id, at: o.at, boxes: (o.boxes ?? p?.boxes)!, ...(solid === undefined ? {} : { solid }), ...(file === undefined ? {} : { file }), ...(anchor === undefined ? {} : { anchor }), ...(im ? { image: { width: im.width, height: im.height, alpha: im.alpha, anchor: anchor! } } : {}) });
     }
     return w;
   }
@@ -82,7 +86,9 @@ export class World {
   #get(id: string): Entry { const e = this.#all.get(id); if (!e) throw new Error(`"${id}"라는 물체가 없어요`); return e; }
   #place(e: Entry): void {
     const [x, y, z] = e.o.at; e.boxes = e.o.boxes.map(({ from: f, size: s }) => ({ lo: [x + f[0], y + f[1], z + f[2]], hi: [x + f[0] + s[0], y + f[1] + s[1], z + f[2] + s[2]] }));
-    e.around = bounds(e.boxes); e.screen = screenBox(this.grid, e.around); e.key = yKey(anchorPoint(this.grid, e.boxes)[1]); e.layer = undefined;
+    e.around = bounds(e.boxes); e.screen = screenBox(this.grid, e.around); e.key = yKey(anchorPoint(this.grid, e.boxes)[1]);
+    // 그림으로 재는 층은 옮겨도 점이 그대로라 자리만 바꿔요. 상자로 그린 층은 반 픽셀만 옮겨도 점이 달라져서 다시 그려요 (검수 P42)
+    const im = e.o.image; if (im && e.layer) { const [ax, ay] = anchorPoint(this.grid, e.boxes); e.layer.x = Math.round(ax - im.anchor[0]); e.layer.y = Math.round(ay - im.anchor[1]); } else e.layer = undefined;
   }
   #unlink(e: Entry): void { for (const id of e.front) this.#all.get(id)!.back.delete(e.o.id); for (const id of e.back) this.#all.get(id)!.front.delete(e.o.id); e.front.clear(); e.back.clear(); }
 
@@ -153,6 +159,13 @@ export class World {
     } }
     return { lines, labels, blocked, hiding: watch ? this.hiders(watch).by.map(v => v.id) : [], knots };
   }
+}
+
+/** 바닥 타일을 놓을 자리 (검수 P38). size는 지도의 [가로, 세로] 칸, cover는 타일 한 장이 덮는 칸 수(floor --cover). 돌려주는 값은 타일 그림의 왼쪽 위(장면 좌표)예요. 뒤에서 앞으로 줄을 세워 줘요 */
+export function floorSpots(g: Grid, size: [number, number], cover = 1): { x: number; y: number }[] {
+  if (!(Number.isInteger(cover) && cover >= 1)) throw new Error(`cover는 1 이상의 정수여야 해요 (지금 ${cover})`); numbers('바닥', '지도의 크기', size, 2);
+  const out: { x: number; y: number }[] = []; for (let y = 0; y < size[1]; y += cover) for (let x = 0; x < size[0]; x += cover) { const [sx, sy] = toScreen(g, x, y); out.push(g.view === 'diamond' ? { x: Math.round(sx - cover * g.W / 2), y: Math.round(sy) } : { x: Math.round(sx), y: Math.round(sy) }); }
+  return out.sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
 export { eyeDir, naturalZPx, toScreen, toTile } from './coords.ts';

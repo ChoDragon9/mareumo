@@ -80,7 +80,8 @@ export function loadTiled(file: string, raw: any): TiledScene {
   if (bad.length) throw new InputError(bad);
   const plain = { tiles: true, view: 'diamond', tile: [W, H], zPx, objects: objects.map(o => ({ id: o.id, at: o.at, boxes: o.boxes.map(b => ({ from: b.lo.map((v, k) => tidy(v - o.at[k])), size: b.hi.map((v, k) => tidy(v - b.lo[k])) })), sprite: { file: o.sprite!.file, anchor: o.sprite!.anchor }, ...(o.solid === undefined ? {} : { solid: o.solid }) })), ...(walker ? { walker } : {}) };
   if (skipped.length) notes.push(`읽지 않은 것이 ${skipped.length}개 있어요. 검사에서 빠졌어요: ${skipped.slice(0, 6).join(' / ')}${skipped.length > 6 ? ' 등' : ''}`);
-  return { grid, objects, ...(walker ? { walker } : {}), map: { size: [raw.width, raw.height] }, ...(start ? { start } : {}), targets, notes, file, raw: plain, tiled: { raw, dir, objects: info, skipped, walls, assets: [...new Set(assets)], layers } };
+  let hiders: Scene['hiders']; if (mapProps.has('hiders')) { const v = mapProps.get('hiders'); if (v === 'fade' || v === 'solid') hiders = v; else throw new InputError([`지도 속성 hiders는 "fade"나 "solid"여야 해요 (지금 "${v}")`]); }
+  return { grid, objects, ...(walker ? { walker } : {}), ...(hiders ? { hiders } : {}), map: { size: [raw.width, raw.height] }, ...(start ? { start } : {}), targets, notes, file, raw: plain, tiled: { raw, dir, objects: info, skipped, walls, assets: [...new Set(assets)], layers } };
 }
 
 const tidy = (v: number) => +v.toFixed(9);

@@ -47,6 +47,8 @@ export interface LookResult {
   /** 마주 보는 변이 나란하지 않은 정도 (다5, 알림) */
   notParallel?: number;
   fix?: { kind: 'scaleY'; by: number } | { kind: 'rotate'; degrees: number };
+  /** 가장자리가 흔들려서 생기는 각도의 오차(도) [왼쪽, 오른쪽]. 같은 그림을 다른 크기로 다시 잴 때 이만큼은 달라질 수 있어요 */
+  blur?: [number, number];
 }
 
 /** 배경을 갈라 불투명한 점만 남겨요. 원본은 바꾸지 않아요 (다7). */
@@ -163,8 +165,8 @@ function graySkirt(img: Pixels, r: LookResult): LookResult {
 }
 
 /** 배경과 확실한 그림자를 뺀 물체의 점과, 뺀 배경색 (다10) */
-export function cleanMask(img: Pixels): { mask: Mask; color: number[] | null } {
-  const { mask, background } = findObject(img), clean = background === 'unknown' ? null : withoutShadow(img, mask, background); return { mask: clean?.sure ? clean.mask : mask, color: background === 'removed' ? rimColor(img) : null };
+export function cleanMask(img: Pixels): { mask: Mask; color: number[] | null; background: LookResult['background'] } {
+  const { mask, background } = findObject(img), clean = background === 'unknown' ? null : withoutShadow(img, mask, background); return { mask: clean?.sure ? clean.mask : mask, color: background === 'removed' ? rimColor(img) : null, background };
 }
 
 /** 물체 아래에 붙은 바닥 그림자를 빼요. 그림자가 없어 보이면 null. sure는 색이나 투명도로 확실히 갈랐는지예요. */
@@ -187,7 +189,7 @@ function stripShadow(img: Pixels, mask: Mask, background: 'transparent' | 'remov
   return after < before * 0.3 ? 'gone' : thick < cols * 0.05 ? null : { mask: next, sure: !neutral };
 }
 
-function rimColor(img: Pixels): number[] {
+export function rimColor(img: Pixels): number[] {
   const { width: w, height: h, data } = img, rim: number[] = []; for (let x = 0; x < w; x++) rim.push(x, (h - 1) * w + x); for (let y = 1; y < h - 1; y++) rim.push(y * w, y * w + w - 1);
   return [0, 1, 2].map(k => { const v = rim.map(i => data[i * 4 + k]).sort((a, b) => a - b); return v[v.length >> 1]; });
 }
@@ -212,7 +214,7 @@ function measure(img: Pixels, mask: Mask, background: LookResult['background'], 
 
   const a = Math.atan(vee.left.k) * DEG, b = -Math.atan(vee.right.k) * DEG, at = (l: Line, p: number): [number, number] => [p + 0.5, l.k * p + l.c];
   const res: LookResult = {
-    verdict: '합격', reason: '', theta, background, touches, anchor: [vee.x + 0.5, vee.y], cells: [(vee.x + 0.5 - vee.armLeft) / (W / 2), (vee.armRight + 0.5 - vee.x) / (W / 2)],
+    verdict: '합격', reason: '', theta, background, touches, blur: vee.blur, anchor: [vee.x + 0.5, vee.y], cells: [(vee.x + 0.5 - vee.armLeft) / (W / 2), (vee.armRight + 0.5 - vee.x) / (W / 2)],
     left: { angle: a, length: lengthOf(vee.left), from: at(vee.left, vee.left.from), to: at(vee.left, vee.left.to) }, right: { angle: b, length: lengthOf(vee.right), from: at(vee.right, vee.right.from), to: at(vee.right, vee.right.to) },
   };
   const vl = lean(rowEdge(mask, 'left'), vee.left.k * vee.armLeft + vee.left.c, t), vr = lean(rowEdge(mask, 'right'), vee.right.k * vee.armRight + vee.right.c, t);

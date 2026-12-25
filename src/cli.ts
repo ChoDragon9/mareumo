@@ -35,12 +35,12 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 종료 코드: 합격 0, 불합격 1, 확인 필요 2, 입력 오류나 판정 못 함 3`;
 
 type Command = (files: string[], out: string | null, opts: Record<string, string>) => Outcome;
-const COMMANDS: Record<string, { run: Command; needs: string; options: string[]; many?: boolean }> = {
+const COMMANDS: Record<string, { run: Command; needs: string; options: string[]; /** 값 없이 쓰는 옵션 */ flags?: string[]; many?: boolean }> = {
   order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일이나 Tiled 지도', options: [] },
-  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes'], many: true },
-  map: { run: ([f], o) => mapCommand(f, o), needs: '장면 파일', options: [] },
-  floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from'] },
-  guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile'] },
+  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes', 'feet'], many: true },
+  map: { run: ([f], o, v) => mapCommand(f, o, v), needs: '장면 파일', options: ['hiders'] },
+  floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from', 'cover'], flags: ['mend'] },
+  guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile', 'walker'] },
   game: { run: (_, o) => gameCommand(o), needs: '', options: [] },
 };
 
@@ -78,6 +78,7 @@ export function main(argv: string[], print: (s: string) => void = s => console.l
     if (a === '--json') continue;
     if (a.startsWith('--')) {
       const key = a.slice(2);
+      if (cmd.flags?.includes(key)) { opts.set(key, ''); continue; }
       if (key !== 'out' && !cmd.options.includes(key)) return fail([`${a}은(는) 모르는 옵션이에요`]);
       if (i + 1 >= rest.length || rest[i + 1].startsWith('--')) return fail([`${a} 뒤에 값이 없어요`]);
       opts.set(key, rest[++i]);

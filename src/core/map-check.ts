@@ -8,7 +8,7 @@ import { standAt, walkIn, type BadSpot } from './walk-in.ts';
 import { World } from './world.ts';
 
 export interface MapObject { id: string; boxes: Box[]; solid?: boolean; sprite?: { anchor: [number, number]; image: { width: number; height: number; data: Uint8Array } } }
-export interface MapInput { grid: Grid; objects: MapObject[]; size: [number, number]; walker: Vec3; start: [number, number]; targets: { id: string; at: [number, number] }[]; /** 그림 없이 막기만 하는 자리 */ walls?: { id: string; boxes: Box[] }[] }
+export interface MapInput { grid: Grid; objects: MapObject[]; size: [number, number]; walker: Vec3; start: [number, number]; targets: { id: string; at: [number, number] }[]; /** 그림 없이 막기만 하는 자리 */ walls?: { id: string; boxes: Box[] }[]; /** 게임이 주인공을 가리는 물체를 흐리게 그리면 true. 가려지는 자리를 확인 필요로 세지 않아요 (검수 P39) */ fade?: boolean }
 export interface Gap { between: [string, string]; width: number; /** 틈의 네모 [x0, y0, x1, y1] */ rect: [number, number, number, number] }
 export interface Pocket { area: number; at: [number, number] }
 export interface HiddenArea { at: [number, number]; spots: number; by: string[] }
@@ -88,7 +88,7 @@ export function checkMap(m: MapInput, step = 0.25): MapReport {
   const hiddenTargets = m.targets.filter(t => !lost.has(t.id)).map(t => ({ id: t.id, ...look(...t.at) })).filter(t => t.visible === 0).map(({ id, by }) => ({ id, by }));
   const things = m.objects.map(o => ({ id: o.id, boxes: o.boxes })), a = walker[0] / 2, b = walker[1] / 2;
   const broken = started && size[0] >= walker[0] && size[1] >= walker[1] ? walkIn(g, things, walker, { area: { x: [a, size[0] - a], y: [b, size[1] - b] }, only: (x, y) => floor.where(x, y) === 1 }).bad : [];
-  const gaps = findGaps(size, walker, walls), fail = misplaced.length || unreachable.length || broken.length, check = gaps.length || groups.length || hiddenTargets.length;
+  const gaps = findGaps(size, walker, walls), fail = misplaced.length || unreachable.length || broken.length, check = gaps.length || (!m.fade && (groups.length || hiddenTargets.length));
   return { verdict: fail ? '불합격' : check ? '확인 필요' : '합격', misplaced, unreachable, gaps, pockets, hidden: { step, checked, full: groups, mostly: spots.filter(s => s.visible > 0 && s.visible < 0.5).length, spots: spots.map(({ at, visible }) => ({ at, visible })) }, hiddenTargets, broken, reachableArea: floor.areas[1], floor };
 }
 

@@ -14,8 +14,12 @@ export interface Sprite {
   holes: { spots: Dropped[]; emptied: boolean };
   /** 배경을 뺀 그림을 같은 배경색 위에 다시 얹었을 때 가장자리가 원본과 다른 정도 (0~255, 채널 평균) */
   backgroundError: number | null;
-  /** 만든 그림에서 진한 배경색에 가까운 점의 자리 */
+  /** 만든 그림에서 진한 배경색에 가까운 점의 자리. 수가 많아서 손대지 않았을 때만 적어요 */
   leftover: [number, number][];
+  /** 둘레의 색으로 바꾸거나 지운 배경색 점의 수 (검수 P41) */
+  cleared: number;
+  /** 줄인 뒤의 바닥 칸 수 [x, y]. 원본에서 잰 두 변을 배율만큼 줄인 값이라 바닥 한 칸의 크기와 상관없어요 (검수 P35) */
+  cells: [number, number];
 }
 
 /** 진한 배경색으로 볼 색값의 차이와, 물체 속 배경색으로 볼 차이 (둘 다 임시) */
@@ -26,17 +30,7 @@ export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: n
   const { width: w, height: h, data } = img; let [ax, ay] = r.anchor!, armL = r.cells![0] * W / 2, armR = r.cells![1] * W / 2; const fit = () => (footprint[0] + footprint[1]) * W / 2 / (armL + armR); let scale = fit();
   const { mask, color } = cleanMask(img), on = mask.on;
 
-  // 물체 속에 갇힌 배경색: 뚫린 곳인지 칠한 곳인지 계산으로는 몰라요. 물체에 잘 안 쓰는 진한 색이면 비우고, 아니면 둬요
-  const found: Sprite['holes'] = { spots: [], emptied: false };
-  if (color) {
-    found.emptied = holes ? holes === 'empty' : Math.max(...color) - Math.min(...color) >= VIVID; const like = (i: number) => on[i] === 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - color[k]) <= HOLE_TOLERANCE), seen = new Uint8Array(w * h), least = Math.max(16, ((armL + armR) / 128) ** 2);
-    for (let s = 0; s < w * h; s++) {
-      if (seen[s] || !like(s)) continue; const all = [s]; seen[s] = 1; let x0 = w, y0 = h, x1 = 0, y1 = 0;
-      for (let n = 0; n < all.length; n++) { const i = all[n], x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && like(j)) { seen[j] = 1; all.push(j); } }
-      if (all.length < least) continue; found.spots.push({ at: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], pixels: all.length }); if (found.emptied) for (const i of all) on[i] = 0;
-    }
-    found.spots.sort((a, b) => b.pixels - a.pixels);
-  }
+  const found = emptyHoles(img, on, color, holes, armL + armR);
 
   // 이어진 덩어리로 나눠서, 가장 큰 것이 아니면서 상자의 화면 윤곽 밖에 있는 것을 빼요
   const label = new Int32Array(w * h), parts: { n: number; x0: number; y0: number; x1: number; y1: number; inside: boolean }[] = [{ n: 0, x0: 0, y0: 0, x1: 0, y1: 0, inside: false }], roof = topOf(on, w);
@@ -51,19 +45,36 @@ export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: n
   const keep = parts.map((p, i) => i === main || (i > 0 && p.inside)), dropped = parts.flatMap((p, i): Dropped[] => (i && !keep[i] ? [{ at: [p.x0, p.y0, p.x1 - p.x0 + 1, p.y1 - p.y0 + 1], pixels: p.n }] : [])).sort((a, b) => b.pixels - a.pixels);
   for (let i = 0; i < w * h; i++) if (on[i] && !keep[label[i]]) on[i] = 0;
 
-  const cut = color ? unmix(img, on, color, Math.max(2, Math.ceil(3 * (armL + armR) / 256))) : { width: w, height: h, data: new Uint8Array(data) };
-  if (!color) { const near = grow(on, w, h, 2); for (let i = 0; i < w * h; i++) if (!near[i]) cut.data.fill(0, i * 4, i * 4 + 4); }
-  let backgroundError: number | null = null;
-  if (color) { let sum = 0, n = 0; const near = grow(on, w, h, 3); for (let i = 0; i < w * h; i++) if (near[i] && cut.data[i * 4 + 3] < 255) { const a = cut.data[i * 4 + 3] / 255; for (let k = 0; k < 3; k++) { sum += Math.abs(cut.data[i * 4 + k] * a + color[k] * (1 - a) - data[i * 4 + k]); n++; } } backgroundError = n ? sum / n : 0; }
+  const { cut, backgroundError } = cutOut(img, on, color, armL + armR);
 
-  // 번진 가장자리를 덜어 낸 그림으로 바닥 변을 다시 재서 배율을 정해요
-  const again = lookAt(cut, W, H, 'floor'); if (again.anchor && again.cells) { [ax, ay] = again.anchor; armL = again.cells[0] * W / 2; armR = again.cells[1] * W / 2; scale = fit(); }
+  // 번진 가장자리를 덜어 낸 그림으로 바닥 변을 다시 재서 배율을 정해요. 반투명한 가장자리가 그림자로 읽히지 않게 반을 넘는 점만 봐요 (검수 P35)
+  const again = lookAt(hard(cut), W, H, 'floor'); if (again.anchor && again.cells) { [ax, ay] = again.anchor; armL = again.cells[0] * W / 2; armR = again.cells[1] * W / 2; scale = fit(); }
   const kl = footprint[0] * W / 2 / armL, kr = footprint[1] * W / 2 / armR;
 
   // 기준점이 정수 픽셀에 오도록 옮겨서 줄여요. 그래야 게임에서 반 픽셀씩 흐려지지 않아요
   let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (cut.data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   const ox = Math.max(0, Math.ceil((ax - x0) * scale - 1e-6)), oy = Math.max(0, Math.ceil((ay - y0) * scale - 1e-6)), W2 = Math.max(1, ox + Math.ceil((x1 - ax) * scale - 1e-6)), H2 = Math.max(1, oy + Math.max(0, Math.ceil((y1 - ay) * scale - 1e-6)));
-  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, holes: found, backgroundError, leftover: [] }, color);
+  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, holes: found, backgroundError, leftover: [], cleared: 0, cells: [armL * scale / (W / 2), armR * scale / (W / 2)] }, color);
+}
+
+/** 물체 속에 갇힌 배경색: 뚫린 곳인지 칠한 곳인지 계산으로는 몰라요. 물체에 잘 안 쓰는 진한 색이면 비우고, 아니면 둬요. wide는 물체의 폭(px) */
+export function emptyHoles(img: Pixels, on: Uint8Array, color: number[] | null, holes: 'empty' | 'keep' | undefined, wide: number): Sprite['holes'] {
+  const { width: w, height: h, data } = img, found: Sprite['holes'] = { spots: [], emptied: false }; if (!color) return found;
+  found.emptied = holes ? holes === 'empty' : Math.max(...color) - Math.min(...color) >= VIVID; const like = (i: number) => on[i] === 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - color[k]) <= HOLE_TOLERANCE), seen = new Uint8Array(w * h), least = Math.max(16, (wide / 128) ** 2);
+  for (let s = 0; s < w * h; s++) {
+    if (seen[s] || !like(s)) continue; const all = [s]; seen[s] = 1; let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    for (let n = 0; n < all.length; n++) { const i = all[n], x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && !seen[j] && like(j)) { seen[j] = 1; all.push(j); } }
+    if (all.length < least) continue; found.spots.push({ at: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], pixels: all.length }); if (found.emptied) for (const i of all) on[i] = 0;
+  }
+  found.spots.sort((a, b) => b.pixels - a.pixels); return found;
+}
+
+/** 남길 점(on)만 오려 내요. 배경색이 있으면 가장자리에 섞인 배경색을 덜어 내고, 같은 배경 위에 다시 얹었을 때 원본과 얼마나 다른지도 재요 */
+export function cutOut(img: Pixels, on: Uint8Array, color: number[] | null, wide: number): { cut: Pixels; backgroundError: number | null } {
+  const { width: w, height: h, data } = img, cut = color ? unmix(img, on, color, Math.max(2, Math.ceil(3 * wide / 256))) : { width: w, height: h, data: new Uint8Array(data) };
+  if (!color) { const near = grow(on, w, h, 2); for (let i = 0; i < w * h; i++) if (!near[i]) cut.data.fill(0, i * 4, i * 4 + 4); return { cut, backgroundError: null }; }
+  let sum = 0, n = 0; const near = grow(on, w, h, 3); for (let i = 0; i < w * h; i++) if (near[i] && cut.data[i * 4 + 3] < 255) { const a = cut.data[i * 4 + 3] / 255; for (let k = 0; k < 3; k++) { sum += Math.abs(cut.data[i * 4 + k] * a + color[k] * (1 - a) - data[i * 4 + k]); n++; } }
+  return { cut, backgroundError: n ? sum / n : 0 };
 }
 
 function topOf(on: Uint8Array, w: number): number { const i = on.indexOf(1); return i < 0 ? 0 : (i / w) | 0; }
@@ -99,13 +110,28 @@ export function areaScale(src: Pixels, width: number, height: number, k: number,
   return out;
 }
 
-/** 줄이고 나서 완전히 투명해진 가장자리 줄을 자르고, 배경색이 남은 점을 찾아요 */
-function trim(s: Sprite, color: number[] | null): Sprite {
-  const done = cropEmpty(s), { width: w, data } = done.image; if (!color || Math.max(...color) - Math.min(...color) < VIVID) return done;
+/** 남은 배경색 점을 고쳐도 되는 한도: 불투명한 점의 0.2%와 8개 가운데 큰 쪽 (임시). 이보다 많으면 물체가 배경과 비슷한 색일 수 있어서 손대지 않아요 */
+const CLEAR_SHARE = 0.002, CLEAR_LEAST = 8;
+
+/** 줄이고 나서 완전히 투명해진 가장자리 줄을 자르고, 배경색이 남은 점을 찾아요. 몇 개뿐이면 둘레의 물체 색으로 바꾸고, 둘레에 물체가 없으면 지워요 (검수 P41) */
+export function trim(s: Sprite, color: number[] | null): Sprite {
+  const done = cropEmpty(s), { width: w, height: h, data } = done.image; if (!color || Math.max(...color) - Math.min(...color) < VIVID) return done;
   // 배경색 쪽으로 치우친 정도가 배경색의 절반을 넘는 점
-  const mean = (color[0] + color[1] + color[2]) / 3, hue = color.map(v => v - mean), full = hue.reduce((a, v) => a + v * v, 0); for (let i = 0; i < data.length; i += 4) if (data[i + 3] >= 64 && data[i] * hue[0] + data[i + 1] * hue[1] + data[i + 2] * hue[2] > full * 0.4) done.leftover.push([(i / 4) % w, Math.floor(i / 4 / w)]); return done;
+  const mean = (color[0] + color[1] + color[2]) / 3, hue = color.map(v => v - mean), full = hue.reduce((a, v) => a + v * v, 0), like = new Uint8Array(w * h), found: number[] = []; let opaque = 0;
+  for (let i = 0; i < w * h; i++) { const o = i * 4; if (data[o + 3] >= 64) { opaque++; if (data[o] * hue[0] + data[o + 1] * hue[1] + data[o + 2] * hue[2] > full * 0.4) { like[i] = 1; found.push(i); } } }
+  if (!found.length || found.length > Math.max(CLEAR_LEAST, opaque * CLEAR_SHARE)) { for (const i of found) done.leftover.push([i % w, Math.floor(i / w)]); return done; }
+  const fixed = new Uint8Array(data);
+  for (const i of found) {
+    const x = i % w, y = (i / w) | 0, c = [0, 0, 0]; let all = 0;
+    for (let Y = Math.max(0, y - 2); Y <= Math.min(h - 1, y + 2); Y++) for (let X = Math.max(0, x - 2); X <= Math.min(w - 1, x + 2); X++) { const j = Y * w + X, a = data[j * 4 + 3]; if (like[j] || a < 64) continue; all += a; for (let k = 0; k < 3; k++) c[k] += data[j * 4 + k] * a; }
+    if (all) for (let k = 0; k < 3; k++) fixed[i * 4 + k] = Math.round(c[k] / all); else fixed.fill(0, i * 4, i * 4 + 4);
+  }
+  data.set(fixed); done.cleared = found.length; return cropEmpty(done);
 }
 function cropEmpty(s: Sprite): Sprite {
   const { width: w, height: h, data } = s.image; let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   if (x1 <= x0) return s; const image = { width: x1 - x0, height: y1 - y0, data: new Uint8Array((x1 - x0) * (y1 - y0) * 4) }; for (let y = y0; y < y1; y++) image.data.set(data.subarray((y * w + x0) * 4, (y * w + x1) * 4), (y - y0) * image.width * 4); return { ...s, image, anchor: [s.anchor[0] - x0, s.anchor[1] - y0] };
 }
+
+/** 반투명한 점을 없앤 그림. 만든 그림을 다시 잴 때 써요. 줄이면서 생긴 부드러운 가장자리를 그림자로 잘못 읽지 않게요 (검수 P35) */
+export function hard(img: Pixels, opaque = 128): Pixels { const data = new Uint8Array(img.data); for (let i = 3; i < data.length; i += 4) data[i] = data[i] >= opaque ? 255 : 0; return { width: img.width, height: img.height, data }; }

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 
 const PARTS = ['coords', 'occlude', 'order', 'raster', 'move', 'world'];
-const PUBLIC = ['World', 'walkDirection', 'facing', 'groundCircle', 'toScreen', 'toTile', 'naturalZPx', 'eyeDir'];
+const PUBLIC = ['World', 'walkDirection', 'facing', 'groundCircle', 'floorSpots', 'toScreen', 'toTile', 'naturalZPx', 'eyeDir'];
 
 export function buildGameFile(): string {
   const quiet = process.emitWarning; process.emitWarning = () => {}; // 타입 지우기 기능이 실험 중이라는 알림을 감춰요

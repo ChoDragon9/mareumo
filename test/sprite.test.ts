@@ -44,3 +44,68 @@ test('다10 배경과 거의 같은 색인 위쪽이 지워지면 합격이라�
   const near = GREEN.map((v, k) => Math.max(0, v - [0, 6, 0][k])), faces = [...boxFaces(0, 0, 0, 3, 3, 1.2, [200, 150, 90]), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, near).slice(0, 1), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, [200, 150, 90]).slice(1, 3)], gone = shot(faces, { size: 100 }, { pad: 30 }), r = lookAt(over(gone.img, GREEN), 64, 32), m = spriteOne(over(gone.img, GREEN), r, [3, 3, 2.1], 64, 32, Z); assert.match(m.check ?? '', /지워졌을 수/);
   const whole = shot(boxFaces(0, 0, 0, 3, 3, 2.1, [200, 150, 90]), { size: 100 }, { pad: 30 }), img = over(whole.img, GREEN); assert.equal(spriteOne(img, lookAt(img, 64, 32), [3, 3, 2.1], 64, 32, Z).check, undefined);
 });
+
+// ---- 실제 AI 그림에서 찾은 문제 (검수 P35, P36, P41) ----
+import { mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { lookCommand } from '../src/commands/look.ts';
+import { trim, type Sprite } from '../src/core/sprite.ts';
+import { writePng } from './materials/canvas.mjs';
+
+/** 실제 AI 그림 흉내: 크고(1000px쯤), 가장자리가 여러 픽셀에 걸쳐 번진 그림 */
+function soft(faces: any, size: number, passes: number) {
+  const s = shot(faces, { size }, { ss: 1, pad: 70 }), { width: w, height: h } = s.img, img = over(s.img, GREEN);
+  for (let n = 0; n < passes; n++) { const src = new Uint8Array(img.data); for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) for (let k = 0; k < 3; k++) { let v = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) v += src[((y + j) * w + x + i) * 4 + k]; img.data[(y * w + x) * 4 + k] = v / 9; } }
+  return img;
+}
+const SIZES = [64, 128, 256, 320], zOf = (W: number) => naturalZPx('diamond', W, W / 2);
+
+test('P35 같은 그림은 바닥 한 칸의 크기가 달라도 판정이 같아요 (고치기 전에는 128, 256, 320에서 확인 필요가 나왔어요)', () => {
+  for (const [faces, foot, passes] of [[houseFaces(2, 3, 1.3), [2, 3, 2.3], 6], [boxFaces(0, 0, 0, 1, 3, 1.5), [1, 3, 1.5], 8]] as const) {
+    const img = soft(faces, 220, passes), seen = SIZES.map(W => { const r = lookAt(img, W, W / 2), m = spriteOne(img, r, [...foot], W, W / 2, zOf(W)); return { W, verdict: r.verdict, check: m.check, cells: m.sprite!.cells, uneven: m.sprite!.uneven, height: m.height! }; });
+    for (const s of seen) { assert.equal(s.verdict, '합격'); assert.equal(s.check, undefined, `${s.W}: ${s.check}`); }
+    // 판정에 쓰는 값은 크기와 상관없이 같아요
+    for (const s of seen) { assert.ok(Math.abs(s.uneven - seen[0].uneven) < 1e-9); s.cells.forEach((c, k) => assert.ok(Math.abs(c - seen[0].cells[k]) < 1e-9)); assert.ok(Math.abs(s.height.top! - seen[0].height.top!) < 1e-9); }
+  }
+});
+test('P35 틀린 예: 잰 값과 그림이 다르면(줄이면서 모양이 달라진 것과 같아요) 어느 크기에서든 잡아요', () => {
+  const img = soft(boxFaces(0, 0, 0, 1, 1, 1), 380, 2);
+  for (const W of [64, 256]) {
+    const r = lookAt(img, W, W / 2), turned = { ...r, left: { ...r.left!, angle: r.left!.angle + 3 } }, m = spriteOne(img, turned, [1, 1, 1], W, W / 2, zOf(W)); assert.match(m.check ?? '', /바닥선이 원본과 달라졌어요/, `${W}`);
+    assert.match(spriteOne(img, r, [1, 2, 1], W, W / 2, zOf(W)).check ?? '', /1×2칸이라고/);
+    assert.equal(spriteOne(img, r, [1, 1, 1], W, W / 2, zOf(W)).check, undefined);
+  }
+});
+test('P35 만든 그림의 부드러운 가장자리를 그림자로 읽지 않아요: 다시 잰 기준점이 만든 기준점과 같아요', () => {
+  const img = soft(houseFaces(2, 3, 1.3), 220, 6), W = 256, r = lookAt(img, W, W / 2), m = spriteOne(img, r, [2, 3, 2.3], W, W / 2, zOf(W)), s = m.sprite!, again = m.again!;
+  assert.ok(again.left && again.right && again.cells, '다시 재지 못했어요'); let softEdge = 0; for (let i = 3; i < s.image.data.length; i += 4) if (s.image.data[i] > 0 && s.image.data[i] < 250) softEdge++; assert.ok(softEdge > 500, `부드러운 가장자리가 있는 그림이어야 시험이 돼요 (${softEdge})`);
+  again.cells!.forEach((c, k) => assert.ok(Math.abs(c - s.cells[k]) / s.cells[k] <= 0.05, `${again.cells} ${s.cells}`));
+});
+
+test('P36 높이: 준 값이 있으면 그 값을, 없으면 두 방법이 같을 때만 잰 값을 저장하고, 글과 파일이 같은 말을 해요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'height-')), house = join(dir, 'house.png'), box = join(dir, 'box.png'); writePng(house, fake(houseFaces(2, 3, 1.3), {}).img); writePng(box, fake(boxFaces(0, 0, 0, 1, 1, 1), {}).img);
+  const run = (file: string, footprint: string, to: string) => { const out = lookCommand([file], null, { tile: '64x32', sprite: join(dir, to), footprint, save: join(dir, to, 'props.json') }), p = Object.values(JSON.parse(readFileSync(join(dir, to, 'props.json'), 'utf8')).props)[0] as any; return { text: out.text.join('\n'), saved: p.boxes[0].size[2], json: (out.json as any).images[0].sprite.boxHeight }; };
+  // 준 높이: 저장한 값이 준 값이고, 글이 그렇게 말해요. 지붕이 있어 잰 값은 달라도 "비워 뒀어요"라고 하지 않아요
+  const a = run(house, '2x3x2.3', 'a'); assert.equal(a.saved, 2.3); assert.match(a.text, /높이는 주신 2\.3칸을 저장해요/); assert.doesNotMatch(a.text, /비워 뒀어요/); assert.equal(a.json.saved, 2.3); assert.ok(a.json.top > 1.9 && a.json.side < 1.6, JSON.stringify(a.json));
+  // 높이를 안 준 지붕 있는 집: 두 방법이 달라서 비워 두고, 파일도 null이에요
+  const b = run(house, '2x3', 'b'); assert.equal(b.saved, null); assert.match(b.text, /비워 뒀어요\(null\)/); assert.match(b.text, /높이가 null인 것은/);
+  // 높이를 안 준 상자: 두 방법이 같아서 잰 값을 저장해요
+  const c = run(box, '1x1', 'c'); assert.ok(Math.abs(c.saved - 1) <= 0.05, `${c.saved}`); assert.match(c.text, /높이는 1\.0\d칸으로 쟀어요|높이는 0\.9\d칸으로 쟀어요/); assert.doesNotMatch(c.text, /null/);
+  // 틀린 예: 1칸짜리 상자에 높이 3칸을 주면 합격이 아니에요
+  const d = lookCommand([box], null, { tile: '64x32', sprite: join(dir, 'd'), footprint: '1x1x3' }); assert.equal(d.verdict, '확인 필요'); assert.match(d.text.join('\n'), /보다 낮아요/);
+});
+
+/** 갈색 네모에 점 몇 개를 찍은 만든 그림 */
+function patch(dots: [number, number][], size = 40): Sprite { const data = new Uint8Array(size * size * 4); for (let i = 0; i < size * size; i++) data.set([150, 100, 60, 255], i * 4); for (const [x, y] of dots) data.set([...GREEN, 255], (y * size + x) * 4); return { image: { width: size, height: size, data }, anchor: [20, 39], scale: 1, uneven: 0, dropped: [], holes: { spots: [], emptied: false }, backgroundError: 0, leftover: [], cleared: 0, cells: [1, 1] }; }
+const greens = (s: Sprite) => { let n = 0; const d = s.image.data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] && d[i + 1] > 200 && d[i] < 60) n++; return n; };
+test('P41 배경색이 남은 점 몇 개는 둘레의 색으로 고쳐요', () => {
+  const s = trim(patch([[0, 12], [1, 12], [20, 20]]), GREEN); assert.equal(s.cleared, 3); assert.deepEqual(s.leftover, []); assert.equal(greens(s), 0);
+  assert.deepEqual([...s.image.data.subarray((12 * 40 + 0) * 4, (12 * 40 + 0) * 4 + 4)], [150, 100, 60, 255], '둘레의 갈색이 돼야 해요');
+  // 둘레에 물체가 없는 외딴 점은 지워요
+  const lone = patch([]); lone.image.data.fill(0); lone.image.data.set([150, 100, 60, 255], 0); lone.image.data.set([...GREEN, 255], (30 * 40 + 30) * 4); const t = trim(lone, GREEN); assert.equal(t.cleared, 1); assert.equal(greens(t), 0); assert.deepEqual([t.image.width, t.image.height], [1, 1]);
+});
+test('P41 틀린 예: 배경색인 점이 많으면 물체가 그 색일 수 있어서 손대지 않고 알려요. 흰 배경에서는 찾지 않아요', () => {
+  const many: [number, number][] = []; for (let y = 5; y < 15; y++) for (let x = 5; x < 15; x++) many.push([x, y]); const s = trim(patch(many), GREEN); assert.equal(s.cleared, 0); assert.equal(s.leftover.length, 100); assert.equal(greens(s), 100);
+  const white = trim(patch([[3, 3]]), [255, 255, 255]); assert.equal(white.cleared, 0); assert.equal(greens(white), 1);
+});

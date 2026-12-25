@@ -114,3 +114,47 @@ test('라15 World.from: 장면 파일과 물체 정보를 그대로 읽은 세�
   }
   assert.throws(() => World.from({ ...scene, props: 'props.json' }), /props.json/); assert.throws(() => World.from(scene, { 집: props.집 }), /덤불/); assert.throws(() => World.from({ ...scene, objects: [scene.objects[3], scene.objects[3]] }), /겹쳐요/);
 });
+
+// ---- 그림의 투명도 받기와 층 다시 쓰기 (검수 P40, P42) ----
+/** 창이 하나 뚫린 벽 그림의 투명도: 가운데 세로 띠가 투명해요 */
+function wallAlpha(w: number, h: number, hole: boolean) { const a = new Uint8Array(w * h).fill(255); if (hole) for (let y = 0; y < h; y++) for (let x = Math.floor(w * 0.35); x < Math.floor(w * 0.65); x++) a[y * w + x] = 0; return a; }
+const SCENE = { tile: [64, 32] as [number, number], props: 'props.json', objects: [{ id: '벽', prop: 'wall', at: [3, 5, 0] as Vec3 }, { id: '돌', at: [8, 8, 0] as Vec3, boxes: [{ from: [0, 0, 0] as Vec3, size: [1, 1, 0.5] as Vec3 }] }] };
+const PROPS = { props: { wall: { file: 'img/wall.png', anchor: [128, 190] as [number, number], boxes: [{ from: [0, 0, 0] as Vec3, size: [4, 0.5, 3] as Vec3 }] } } };
+const HERO: WorldObject = { id: 'hero', at: [4.5, 4.2, 0], boxes: [{ from: [0, 0, 0], size: [0.5, 0.5, 1.5] }] };
+
+test('P40 World.from에 그림의 투명도를 주면, 물체를 다시 넣지 않아도 그림의 점으로 가림을 재요', () => {
+  const w = 144, h = 190, images = (hole: boolean) => ({ 'img/wall.png': { width: w, height: h, alpha: wallAlpha(w, h, hole) } });
+  const solid = World.from(SCENE, PROPS, { images: images(false) }).put(HERO), open = World.from(SCENE, PROPS, { images: images(true) }).put(HERO), boxes = World.from(SCENE, PROPS).put(HERO);
+  // 손으로 다시 넣은 것과 같은 답이에요
+  const byHand = World.from(SCENE, PROPS); byHand.put({ id: '벽', at: [3, 5, 0], boxes: PROPS.props.wall.boxes, file: 'img/wall.png', anchor: [128, 190], image: { width: w, height: h, alpha: wallAlpha(w, h, true), anchor: [128, 190] } }).put(HERO);
+  assert.deepEqual(open.hiders('hero'), byHand.hiders('hero')); assert.deepEqual(open.drawAt('벽'), boxes.drawAt('벽')); assert.deepEqual(open.order(), boxes.order());
+  // 틀린 예: 창이 뚫린 그림과 막힌 그림은 답이 달라야 해요. 같으면 투명도를 안 읽은 거예요
+  assert.ok(open.hiders('hero').visible > solid.hiders('hero').visible + 0.1, `${open.hiders('hero').visible} ${solid.hiders('hero').visible}`); assert.notEqual(open.hiders('hero').visible, boxes.hiders('hero').visible);
+  // 창 자리를 누르면 벽이 아니라 뒤의 것이 골라져요
+  const at = open.drawAt('벽'); assert.equal(open.pick(at.x + w / 2, at.y + h / 2).id === '벽', false); assert.equal(solid.pick(at.x + w / 2, at.y + h / 2).id, '벽');
+});
+test('P40 틀린 예: 크기가 안 맞는 투명도, anchor 없는 그림은 바로 알려요. 장면에 없는 그림은 그냥 둬요', () => {
+  assert.throws(() => World.from(SCENE, PROPS, { images: { 'img/wall.png': { width: 144, height: 190, alpha: new Uint8Array(10) } } }), /가로 × 세로/);
+  assert.throws(() => World.from(SCENE, { props: { wall: { ...PROPS.props.wall, anchor: undefined } } } as any, { images: { 'img/wall.png': { width: 2, height: 2, alpha: new Uint8Array(4) } } }), /anchor가 없어서/);
+  assert.deepEqual(World.from(SCENE, PROPS, { images: { '없는.png': { width: 2, height: 2, alpha: new Uint8Array(4) } } }).ids(), ['벽', '돌']);
+});
+
+test('P42 그림으로 재는 물체는 움직여도 투명도를 한 번만 읽고, 답은 새로 만든 세계와 같아요', () => {
+  const w = 30, h = 70; let reads = 0; const base = new Uint8Array(w * h).fill(255), counted = new Proxy(base, { get: (t, k) => { if (typeof k === 'string' && /^\d+$/.test(k)) reads++; const v = Reflect.get(t, k); return typeof v === 'function' ? v.bind(t) : v; } });
+  const hero = (alpha: ArrayLike<number>, x: number, y: number): WorldObject => ({ ...HERO, at: [x, y, 0], anchor: [15, 78], image: { width: w, height: h, alpha, anchor: [15, 78] } }), images = { 'img/wall.png': { width: 144, height: 190, alpha: wallAlpha(144, 190, true) } };
+  const world = World.from(SCENE, PROPS, { images }).put(hero(counted, 4.5, 4.2)), seen: number[] = [];
+  for (let n = 0; n < 40; n++) {
+    const x = 3.1 + n * 0.097, y = 4.2 + (n % 5) * 0.013; world.moveTo('hero', x, y); const got = world.hiders('hero'), fresh = World.from(SCENE, PROPS, { images }).put(hero(base, x, y)).hiders('hero');
+    assert.deepEqual(got, fresh, `${n}`); assert.deepEqual(world.drawAt('hero'), World.from(SCENE, PROPS, { images }).put(hero(base, x, y)).drawAt('hero')); seen.push(got.visible);
+  }
+  assert.equal(reads, w * h, `투명도를 ${reads / (w * h)}번 읽었어요`);
+  // 틀린 예: 자리가 바뀌면 답도 바뀌어야 해요. 늘 같은 답이면 옛 층을 옛 자리에 그대로 쓰는 거예요
+  assert.ok(new Set(seen.map(v => v.toFixed(3))).size > 5, `${[...new Set(seen)]}`);
+  // 같은 id로 다른 그림을 넣으면 새로 읽어요
+  world.put(hero(new Uint8Array(w * h), 4.5, 4.2)); assert.equal(world.hiders('hero').visible, 0);
+});
+test('P42 상자로 재는 물체는 반 칸 아래로만 옮겨도 층을 다시 그려요 (자리만 옮기면 틀려요)', () => {
+  const world = World.from(SCENE, PROPS).put(HERO);
+  for (const [x, y] of [[4.5, 4.2], [4.513, 4.207], [4.9, 4.31], [5.77, 4.05]]) { world.moveTo('hero', x, y); assert.deepEqual(world.hiders('hero'), World.from(SCENE, PROPS).put({ ...HERO, at: [x, y, 0] }).hiders('hero')); }
+});
+test('게임 파일에 floorSpots가 들어 있어요', () => { assert.match(buildGameFile(), /export \{[^}]*floorSpots[^}]*\}/); assert.equal(readFileSync(new URL('../game/mareumo-game.mjs', import.meta.url), 'utf8'), buildGameFile(), 'npm run game으로 game/mareumo-game.mjs를 다시 만들어 주세요'); });

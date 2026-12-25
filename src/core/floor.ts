@@ -76,3 +76,74 @@ export function fromSquare(src: Pixels, W: number, H: number): Pixels {
   }
   return out;
 }
+
+// ---- 네모 무늬 손보기 (검수 P37) ----
+// 이론: 끝을 반대쪽과 이어 읽는 무늬에서, 무늬를 반만큼 민 것과 가장자리에서 섞으면 양 끝이 이어져요 (Paul Bourke, Tiling Textures on the Plane).
+// 가로로 먼저 섞고 그 결과를 세로로 섞으면 네 끝이 모두 정확히 이어져요. 그냥 섞으면 섞인 띠의 무늬가 흐려져서, 둘레 평균에서 벗어난 잔무늬를 줄어든 만큼 키워요 (Heitz, Neyret 2018의 생각을 단순하게 쓴 것).
+
+/** 섞는 띠의 폭: 무늬 한 변의 8분의 1 (임시. 판정에 쓰지 않아요) */
+const MEND_BAND = 1 / 8;
+/** 둘레와 다른 얼룩으로 볼 값: 둘레 평균과의 차이가 흩어진 정도(MAD)의 5배 (임시. 알림과 메우기에만 써요) */
+const SPOT_Z = 5;
+
+export interface Spot { /** [왼쪽, 위, 폭, 높이] 무늬의 픽셀 */ at: [number, number, number, number]; pixels: number; /** 둘레보다 밝으면 +, 어두우면 − */ z: number }
+
+/** 감아 도는 네모 평균 (반지름 r) */
+function boxMean(v: Float64Array, w: number, h: number, r: number): Float64Array {
+  const n = 2 * r + 1, row = new Float64Array(w * h), out = new Float64Array(w * h);
+  for (let y = 0; y < h; y++) { let s = 0; for (let k = -r; k <= r; k++) s += v[y * w + ((k % w) + w) % w]; for (let x = 0; x < w; x++) { row[y * w + x] = s; s += v[y * w + (x + r + 1) % w] - v[y * w + ((x - r) % w + w) % w]; } }
+  for (let x = 0; x < w; x++) { let s = 0; for (let k = -r; k <= r; k++) s += row[(((k % h) + h) % h) * w + x]; for (let y = 0; y < h; y++) { out[y * w + x] = s / (n * n); s += row[((y + r + 1) % h) * w + x] - row[(((y - r) % h + h) % h) * w + x]; } }
+  return out;
+}
+
+/** 무늬에서 둘레와 눈에 띄게 다른 얼룩을 찾아요. 그림 구석의 표시(워터마크)나 얼룩이 걸려요. 고른 무늬(풀, 흙, 돌)를 생각하고 만든 것이라, 큰 그림이 있는 무늬에서는 그림이 걸릴 수 있어요 */
+export function findSpots(src: Pixels): Spot[] {
+  const { width: w, height: h, data } = src, r = Math.max(2, Math.floor(Math.min(w, h) / 64)); if (w < 64 || h < 64) return [];
+  const L = new Float64Array(w * h); for (let i = 0; i < w * h; i++) L[i] = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3;
+  const near = boxMean(L, w, h, r), wide = boxMean(L, w, h, 4 * r), d = near.map((v, i) => v - wide[i]);
+  const step = Math.max(1, Math.floor(Math.sqrt(w * h / 250000))), some: number[] = []; for (let y = 0; y < h; y += step) for (let x = 0; x < w; x += step) some.push(d[y * w + x]);
+  const mid = (a: number[]) => { a.sort((p, q) => p - q); return a[a.length >> 1]; }, med = mid(some), mad = mid(some.map(v => Math.abs(v - med))) * 1.4826; if (!(mad > 1e-9)) return [];
+  const hit = new Int8Array(w * h); for (let i = 0; i < w * h; i++) { const z = (d[i] - med) / mad; hit[i] = z > SPOT_Z ? 1 : z < -SPOT_Z ? -1 : 0; }
+  const seen = new Uint8Array(w * h), out: Spot[] = [];
+  for (let s = 0; s < w * h; s++) {
+    if (!hit[s] || seen[s]) continue; const all = [s]; seen[s] = 1; let x0 = w, y0 = h, x1 = 0, y1 = 0, peak = 0;
+    for (let n = 0; n < all.length; n++) { const i = all[n], x = i % w, y = (i / w) | 0, z = (d[i] - med) / mad; if (Math.abs(z) > Math.abs(peak)) peak = z; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (j >= 0 && j < w * h && hit[j] === hit[s] && !seen[j]) { seen[j] = 1; all.push(j); } }
+    // 평균을 낸 네모보다 훨씬 작은 것은 잡음이에요
+    if (all.length >= r * r / 4) out.push({ at: [x0, y0, x1 - x0 + 1, y1 - y0 + 1], pixels: all.length, z: +peak.toFixed(1) });
+  }
+  return out.sort((a, b) => b.pixels - a.pixels);
+}
+
+/** 섞는 법: 넓게 본 색(둘레 평균)은 그대로 섞고, 거기서 벗어난 잔무늬만 줄어든 만큼 키워요. 잔무늬까지 그대로 섞으면 섞인 띠가 흐려지고, 넓게 본 색까지 키우면 띠가 얼룩져요 */
+function mixer(src: Pixels): (i: number, j: number, k: number, c: number) => number {
+  const { width: w, height: h, data } = src, r = Math.max(2, Math.floor(Math.min(w, h) / 64)), low = [0, 1, 2].map(c => { const v = new Float64Array(w * h); for (let i = 0; i < w * h; i++) v[i] = data[i * 4 + c]; return boxMean(v, w, h, r); });
+  return (i, j, k, c) => { const a = low[c][i], b = low[c][j], v = k * a + (1 - k) * b + (k * (data[i * 4 + c] - a) + (1 - k) * (data[j * 4 + c] - b)) / Math.sqrt(k * k + (1 - k) * (1 - k)); return v < 0 ? 0 : v > 255 ? 255 : Math.round(v); };
+}
+
+/** 얼룩을 무늬의 다른 곳(반만큼 떨어진 곳)으로 덮어요. 가장자리는 부드럽게 섞어요 */
+export function patchSpots(src: Pixels, spots: Spot[]): Pixels {
+  const { width: w, height: h } = src, out = { width: w, height: h, data: new Uint8Array(src.data) }, pad = Math.max(4, Math.floor(Math.min(w, h) / 64)); if (!spots.length) return out; const mix = mixer(src);
+  for (const { at: [sx, sy, sw, sh] } of spots) {
+    const x0 = sx - 2 * pad, y0 = sy - 2 * pad, x1 = sx + sw + 2 * pad, y1 = sy + sh + 2 * pad;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const X = ((x % w) + w) % w, Y = ((y % h) + h) % h, edge = Math.min(x - x0 + 0.5, x1 - x - 0.5, y - y0 + 0.5, y1 - y - 0.5), k = Math.min(1, edge / pad), i = Y * w + X, j = ((Y + (h >> 1)) % h) * w + (X + (w >> 1)) % w;
+      for (let c = 0; c < 3; c++) out.data[i * 4 + c] = mix(j, i, k, c);
+    }
+  }
+  return out;
+}
+
+/** 무늬의 양 끝이 이어지게 만들어요. 가로로 먼저, 그 결과를 세로로 섞어요 */
+export function mendSeams(src: Pixels): Pixels {
+  let cur = src;
+  for (const axis of [0, 1] as const) {
+    const { width: w, height: h, data } = cur, n = axis ? h : w, band = Math.max(2, Math.floor(n * MEND_BAND)), mix = mixer(cur), out = { width: w, height: h, data: new Uint8Array(data) };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const t = axis ? y : x, k = Math.min(1, (t + 0.5) / band, (n - t - 0.5) / band); if (k >= 1) continue;
+      const i = y * w + x, j = axis ? ((y + (h >> 1)) % h) * w + x : y * w + (x + (w >> 1)) % w;
+      for (let c = 0; c < 3; c++) out.data[i * 4 + c] = mix(i, j, k, c);
+    }
+    cur = out;
+  }
+  return cur;
+}

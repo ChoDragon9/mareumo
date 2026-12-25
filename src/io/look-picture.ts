@@ -6,7 +6,7 @@ import { newImage, type Image } from './png.ts';
 
 const RED = [255, 60, 60], GREEN = [60, 230, 120], WHITE = [255, 255, 255], AMBER = [255, 190, 60], TONE: Record<LookResult['verdict'], number[]> = { 합격: [90, 210, 130], 불합격: [255, 70, 70], '확인 필요': [255, 190, 60], '판정 못 함': [150, 160, 180] };
 
-export function lookPicture(src: Pixels, r: LookResult, longest = 720, dropped: { at: [number, number, number, number] }[] = []): Image {
+export function lookPicture(src: Pixels, r: LookResult, longest = 720, dropped: { at: [number, number, number, number] }[] = [], marks?: { cross?: [number, number]; lines?: [[number, number], [number, number]][] }): Image {
   const k = src.width >= longest || src.height >= longest ? longest / Math.max(src.width, src.height) : Math.max(1, Math.floor(longest / 2 / Math.max(src.width, src.height))), pad = 16, head = 26;
   const w = Math.round(src.width * k), h = Math.round(src.height * k), img = newImage(Math.max(w, 250) + pad * 2, h + pad * 2 + head), ox = pad + (img.width - pad * 2 - w >> 1), oy = pad + head;
   const dot = (x: number, y: number, c: number[]) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= img.width || y >= img.height) return; const i = (y * img.width + x) * 4; img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255; };
@@ -26,9 +26,12 @@ export function lookPicture(src: Pixels, r: LookResult, longest = 720, dropped: 
     for (let i = -6; i <= 6; i++) { dot(ax * k + ox + i, ay * k + oy, WHITE); dot(ax * k + ox, ay * k + oy + i, WHITE); }
     label(r.left.angle.toFixed(1), (ax - L / 2) * k + ox - 50, (ay - L / 2 * tan(r.left.angle)) * k + oy + 10, RED); label(r.right.angle.toFixed(1), (ax + R / 2) * k + ox + 6, (ay - R / 2 * tan(r.right.angle)) * k + oy + 10, RED);
   }
+  // 세워 두는 그림: 발 자리(흰 십자)와 몸 상자의 바닥(초록)
+  for (const [a, b] of marks?.lines ?? []) line(a, b, GREEN, 2);
+  if (marks?.cross) for (let i = -9; i <= 9; i++) for (let t = -1; t <= 1; t++) { dot(marks.cross[0] * k + ox + i, marks.cross[1] * k + oy + t, WHITE); dot(marks.cross[0] * k + ox + t, marks.cross[1] * k + oy + i, WHITE); }
   const only = r.oneSided ? r.left ?? r.right : undefined;
   if (only) { const [a, b] = [only.from, only.to], low = a[1] > b[1] ? a : b, far = low === a ? b : a, dir = Math.sign(far[0] - low[0]), n = Math.abs(far[0] - low[0]); line(low, [far[0], low[1] - n * Math.tan(r.theta * Math.PI / 180)], GREEN, 2); line(a, b, RED, 2); label(only.angle.toFixed(1), (low[0] + dir * n / 2) * k + ox, (low[1] + far[1]) / 2 * k + oy + 12, RED); }
-  writeText(r.verdict, pad, 12, 2, (x, y) => dot(x, y, TONE[r.verdict])); const ok = `맞는 값 ${r.theta.toFixed(1)}`; writeText(ok, img.width - pad - textWidth(ok, 2), 12, 2, (x, y) => dot(x, y, GREEN));
+  writeText(r.verdict, pad, 12, 2, (x, y) => dot(x, y, TONE[r.verdict])); if (!marks) { const ok = `맞는 값 ${r.theta.toFixed(1)}`; writeText(ok, img.width - pad - textWidth(ok, 2), 12, 2, (x, y) => dot(x, y, GREEN)); }
   return img;
 }
 

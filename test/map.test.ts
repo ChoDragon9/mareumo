@@ -81,3 +81,33 @@ test('명령줄 map: 종료 코드, 그림, 빠진 정보, 빈 지도', () => {
   assert.equal(run({ ...scene, objects: [] }, '--out', 'o2').status, 0); assert.ok(existsSync(join(dir, 'o2/map.png')));
   const none = run({ objects: scene.objects }); assert.equal(none.status, 3); assert.match(none.stdout, /고칠 곳이 3개/); assert.equal(run({ ...scene, start: [1] }).status, 3); assert.equal(run({ ...scene, targets: [{ at: [1, 1] }] }).status, 3); assert.equal(run({ ...scene, map: { size: [6400, 3200] } }).status, 3);
 });
+
+// ---- 가리는 물체를 흐리게 그리는 게임 (검수 P39) ----
+import { mapCommand } from '../src/commands/map.ts';
+import { InputError, parseScene } from '../src/io/scene.ts';
+
+const HIDING = { tile: [64, 32], map: { size: [10, 10] }, walker: { size: MAN }, start: [5, 8.5], targets: [{ id: '우물', at: [4.5, 4.25] }], objects: [{ id: '성벽', at: [3, 5, 0], boxes: [{ from: [0, 0, 0], size: [4, 0.5, 3] }] }] };
+test('P39 게임이 가리는 물체를 흐리게 그린다고 적으면, 가려지는 자리만 있는 지도는 합격이에요', () => {
+  const big = wall('성벽', 3, 5, 4, 0.5, 3), input = { grid: G, objects: [big], size: [10, 10] as [number, number], walker: MAN, start: [5, 8.5] as [number, number], targets: [{ id: '우물', at: [4.5, 4.25] as [number, number] }] };
+  const plain = checkMap(input, 0.25), faded = checkMap({ ...input, fade: true }, 0.25); assert.equal(plain.verdict, '확인 필요'); assert.equal(faded.verdict, '합격');
+  // 가려지는 자리는 그대로 알려요. 세지 않을 뿐이에요
+  assert.deepEqual(faded.hidden.full, plain.hidden.full); assert.deepEqual(faded.hiddenTargets, plain.hiddenTargets); assert.ok(faded.hidden.full.length >= 1);
+});
+test('P39 틀린 예: 흐리게 그려도 좁은 틈은 확인 필요, 못 가는 목표는 불합격이에요', () => {
+  const big = wall('성벽', 3, 5, 4, 0.5, 3), base = { grid: G, size: [10, 10] as [number, number], walker: MAN, start: [5, 8.5] as [number, number], fade: true };
+  const gap = checkMap({ ...base, objects: [big, wall('돌', 7.3, 5, 1, 0.5, 0.4)], targets: [] }, 0.25); assert.ok(gap.gaps.length >= 1); assert.equal(gap.verdict, '확인 필요');
+  const shut = checkMap({ ...base, objects: [wall('긴 성벽', 0, 5, 10, 0.5, 3)], targets: [{ id: '우물', at: [4.5, 2] }] }, 0.25); assert.equal(shut.verdict, '불합격'); assert.deepEqual(shut.unreachable, ['우물']);
+});
+test('P39 장면의 hiders와 명령의 --hiders: 글과 종료 코드, 틀린 값', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fade-')), write = (name: string, o: object) => { const f = join(dir, name); writeFileSync(f, JSON.stringify(o)); return f; };
+  const plain = mapCommand(write('a.json', HIDING), null); assert.equal(plain.verdict, '확인 필요'); assert.match(plain.text.join('\n'), /"hiders": "fade"/);
+  const faded = mapCommand(write('b.json', { ...HIDING, hiders: 'fade' }), null); assert.equal(faded.verdict, '합격'); assert.match(faded.text[0], /흐리게 그린다고 하셔서 확인 필요로 세지 않았어요/); assert.equal((faded.json as any).hiders, 'fade'); assert.ok(faded.text.join('\n').includes('성벽 뒤'));
+  assert.equal(mapCommand(join(dir, 'a.json'), null, { hiders: 'fade' }).verdict, '합격'); assert.equal(mapCommand(join(dir, 'b.json'), null, { hiders: 'solid' }).verdict, '확인 필요');
+  assert.throws(() => mapCommand(join(dir, 'a.json'), null, { hiders: 'blur' }), (e: any) => e instanceof InputError && /fade.*solid/.test(e.message));
+  assert.throws(() => parseScene({ ...HIDING, hiders: true }), (e: any) => e instanceof InputError && /hiders는/.test(e.message));
+  const cli = spawnSync(process.execPath, [new URL('../bin/mareumo.js', import.meta.url).pathname, 'map', join(dir, 'a.json'), '--hiders', 'fade'], { encoding: 'utf8' }); assert.equal(cli.status, 0, cli.stdout + cli.stderr);
+});
+test('P39 장면의 floor 항목: 모르는 항목이라고 하지 않고, 모양이 틀리면 알려요', () => {
+  assert.deepEqual(parseScene({ ...HIDING, floor: { file: '풀.png', cover: 4 } }).notes, []);
+  for (const floor of [{ cover: 4 }, { file: '풀.png', cover: 0 }, { file: '풀.png', cover: 1.5 }, '풀.png']) assert.throws(() => parseScene({ ...HIDING, floor }), (e: any) => e instanceof InputError && /floor/.test(e.message), JSON.stringify(floor));
+});
