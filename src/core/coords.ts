@@ -3,8 +3,8 @@ export type Vec3 = [number, number, number];
 export type View = 'diamond' | 'square';
 export interface Grid { view: View; W: number; H: number; zPx: number }
 
-/** 소수 계산 오차를 거르는 값이에요. 합격선이 아니에요. 단위는 칸. */
-export const EPS = 1e-9;
+/** 소수 계산 오차를 거르는 값이에요. 이보다 얕은 겹침은 닿은 것으로 봐요 (0.1 + 0.2가 0.3보다 큰 것 같은 일). 합격선이 아니에요. 단위는 칸. */
+export const EPS = 1e-6;
 
 /** 내려다보는 각도(라디안) = asin(H ÷ W) */
 export const pitchOf = (W: number, H: number): number => Math.asin(H / W);

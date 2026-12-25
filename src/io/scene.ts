@@ -9,7 +9,7 @@ export interface SceneObject {
   id: string; at: Vec3; boxes: Box[];
   sprite?: { file: string; path: string; anchor: [number, number]; image: Image };
 }
-export interface Scene { grid: Grid; objects: SceneObject[]; notes: string[]; file: string; raw: any }
+export interface Scene { grid: Grid; objects: SceneObject[]; walker?: { size: Vec3 }; notes: string[]; file: string; raw: any }
 
 /** 입력이 틀렸을 때. 찾은 것을 모두 담아요. */
 export class InputError extends Error {
@@ -32,7 +32,7 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
   const bad: string[] = [], notes: string[] = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new InputError(['장면 파일의 맨 바깥은 { } 이어야 해요']);
   const known = (o: any, keys: string[], where: string) => { for (const k of Object.keys(o)) if (!keys.includes(k)) notes.push(`${where}의 "${k}"은(는) 모르는 항목이라 쓰지 않았어요`); };
-  known(raw, ['view', 'tile', 'zPx', 'objects'], '장면');
+  known(raw, ['view', 'tile', 'zPx', 'objects', 'walker', 'map', 'start', 'targets'], '장면');
 
   let view: View = 'diamond';
   if (raw.view !== undefined) { if (raw.view === 'diamond' || raw.view === 'square') view = raw.view; else bad.push(`view는 "diamond"나 "square"여야 해요 (지금 ${show(raw.view)})`); }
@@ -47,9 +47,15 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
       if (H <= W && Math.abs(raw.zPx - zPx) > 0.5 * 10 ** -digits + 1e-12) notes.push(`높이 한 칸을 ${raw.zPx}px로 적으셨어요. ${W}×${H} 바닥에서 투영대로면 ${zPx.toFixed(2)}px예요. 일부러 정한 값이면 그대로 두면 돼요`);
       zPx = raw.zPx;
     }
-  } else if (H > W) bad.push(`바닥 한 칸이 가로보다 세로가 길면(${W}×${H}) 내려다보는 각도를 구할 수 없어요. zPx를 적어 주세요`);
-  else if (zPx < 1e-9) bad.push(`바닥 한 칸이 ${W}×${H}이면 바로 위에서 내려다보는 각도라 높이 한 칸의 픽셀을 구할 수 없어요. zPx를 적어 주세요`);
+  } else if (H > W) bad.push(`바닥 한 칸이 가로보다 세로가 길면(${W}×${H}) 내려다보는 각도를 구할 수 없어요. zPx를 적어 주세요. 보통 zPx를 H와 같게(${H}) 적어요`);
+  else if (zPx < 1e-9) bad.push(`바닥 한 칸이 ${W}×${H}이면 바로 위에서 내려다보는 각도라 높이 한 칸의 픽셀을 구할 수 없어요. zPx를 적어 주세요. 보통 zPx를 H와 같게(${H}) 적어요`);
 
+  let walker: Scene['walker'];
+  if (raw.walker !== undefined) {
+    const z = raw.walker?.size;
+    if (isVec(z, 3) && z.every(v => v > 0)) walker = { size: z as Vec3 }; else bad.push(`walker의 size는 0보다 큰 숫자 세 개 [가로, 세로, 키]여야 해요 (지금 ${show(z)})`);
+    if (raw.walker && typeof raw.walker === 'object') known(raw.walker, ['size'], 'walker');
+  }
   const objects: SceneObject[] = [], seen = new Map<string, number>();
   if (!Array.isArray(raw.objects)) bad.push('objects 목록이 없어요');
   else if (!raw.objects.length) bad.push('objects가 비어 있어요. 검사할 물체가 없어요');
@@ -58,7 +64,8 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
     const named = typeof o.id === 'string' && o.id !== '', who = named ? `물체 "${o.id}"` : `${i + 1}번째 물체`, before = bad.length;
     if (!named) bad.push(`${who}에 id가 없어요`);
     else if (seen.has(o.id)) bad.push(`id "${o.id}"이(가) 겹쳐요 (${seen.get(o.id)! + 1}번째와 ${i + 1}번째 물체)`); else seen.set(o.id, i);
-    known(o, ['id', 'at', 'boxes', 'sprite'], who);
+    known(o, ['id', 'at', 'boxes', 'sprite', 'solid'], who);
+    if (o.solid !== undefined && typeof o.solid !== 'boolean') bad.push(`${who}의 solid는 true나 false여야 해요 (지금 ${show(o.solid)})`);
     if (!isVec(o.at, 3)) bad.push(`${who}의 at은 숫자 세 개 [x, y, z]여야 해요 (지금 ${show(o.at)})`);
     const boxes: Box[] = [];
     if (o.boxes === undefined) bad.push(`${who}에 boxes가 없어요. 바닥 몇 칸을 차지하고 얼마나 높은지 적어 주세요`);
@@ -70,7 +77,8 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
       const okFrom = isVec(b.from, 3), okSize = isVec(b.size, 3);
       if (!okFrom) bad.push(`${which}의 from은 숫자 세 개여야 해요 (지금 ${show(b.from)})`);
       if (!okSize) bad.push(`${which}의 size는 숫자 세 개여야 해요 (지금 ${show(b.size)})`);
-      else if (b.size.some((v: number) => v <= 0)) bad.push(`${which}의 size는 모두 0보다 커야 해요 (지금 ${show(b.size)})`);
+      else if (b.size[0] <= 0 || b.size[1] <= 0) bad.push(`${which}의 size에서 가로와 세로는 0보다 커야 해요 (지금 ${show(b.size)})`);
+      else if (b.size[2] < 0) bad.push(`${which}의 size에서 높이는 0 이상이어야 해요 (지금 ${show(b.size)})`);
       if (okFrom && okSize && isVec(o.at, 3)) boxes.push({ lo: [0, 1, 2].map(n => o.at[n] + b.from[n]) as Vec3, hi: [0, 1, 2].map(n => o.at[n] + b.from[n] + b.size[n]) as Vec3 });
     });
     let sprite: SceneObject['sprite'];
@@ -93,7 +101,7 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
     if (bad.length === before) objects.push({ id: o.id, at: o.at, boxes, ...(sprite ? { sprite } : {}) });
   });
   if (bad.length) throw new InputError(bad);
-  return { grid: { view, W, H, zPx }, objects, notes, file, raw };
+  return { grid: { view, W, H, zPx }, objects, ...(walker ? { walker } : {}), notes, file, raw };
 }
 
 export const describeGrid = (g: Grid): string => {

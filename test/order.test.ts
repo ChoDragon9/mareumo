@@ -46,6 +46,22 @@ test('나4 묶음이 둘이면 둘 다 따로 적어요', () => {
   const at = (n: string, o: number): Thing[] => [thing(`A${n}`, [o, 0, 1, 1, 2, 1]), thing(`B${n}`, [o + 1, 0, 0, 1, 1, 2]), thing(`C${n}`, [o, 1, 0, 2, 1, 1])];
   assert.deepEqual(solveOrder(G, [...at('1', 0), ...at('2', 20)]).knots, [['A1', 'B1', 'C1'], ['A2', 'B2', 'C2']]);
 });
+test('나4 틀린 예: 막대 셋 앞에 선 나무는 적지 않아요', () => { const r = checkOrder(G, [thing('A', [0, 0, 1, 1, 2, 1]), thing('B', [1, 0, 0, 1, 1, 2]), thing('C', [0, 1, 0, 2, 1, 1]), thing('tree', [4, 4, 0, 1, 1, 2])]); assert.ok(r.pairs.some(p => p.front === 'tree')); assert.deepEqual(r.knots, [['A', 'B', 'C']]); });
+test('나5 소수로 맞닿은 상자(기준표의 예)는 합격', () => { const r = checkOrder(G, [thing('a', [0.1, 0, 0, 0.2, 1, 1]), thing('b', [0.3, 0, 0, 1, 1, 1]), thing('c', [5 + 1.1 + 2.2, 0, 0, 1, 1, 1]), thing('d', [5, 0, 0, 3.3, 1, 1])]); assert.equal(r.verdict, '합격'); });
+test('나11 러그 위의 탁자는 러그 먼저, 탁자 위의 천은 탁자 먼저', () => {
+  const s = [thing('z_rug', [0, 0, 0, 3, 3, 0]), thing('table', [1, 1, 0, 1, 1, 1]), thing('a_cloth', [1, 1, 1, 1, 1, 0])], r = checkOrder(G, s); assert.equal(r.verdict, '합격'); assert.deepEqual(r.order, ['z_rug', 'table', 'a_cloth']); assert.equal(r.diffPixels, 0);
+  const T = r.drawn.truth, L = r.drawn.layers.get('a_cloth')!; let same = 0; for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) { const i = (y * L.w + x) * 4, o = ((y + L.y - r.drawn.view.y) * r.drawn.view.w + x + L.x - r.drawn.view.x) * 4; if (L.rgba[i + 3] && T[o] === L.rgba[i] && T[o + 1] === L.rgba[i + 1] && T[o + 2] === L.rgba[i + 2]) same++; } assert.equal(same, 1024, '천이 탁자 위에 다 보여야 해요');
+});
+test('나11 틀린 예: 같은 높이에 겹친 러그 둘은 확인 필요, 하나를 0.01 올리면 합격', () => {
+  const r = checkOrder(G, [thing('a', [0, 0, 0, 2, 2, 0]), thing('b', [1, 1, 0, 2, 2, 0])]); assert.equal(r.verdict, '확인 필요'); assert.deepEqual(r.flatTies, [['a', 'b']]); assert.equal(r.overlaps.length, 0);
+  const up = checkOrder(G, [thing('a', [0, 0, 0.01, 2, 2, 0]), thing('b', [1, 1, 0, 2, 2, 0])]); assert.equal(up.verdict, '합격'); assert.deepEqual(up.order, ['b', 'a']); assert.equal(up.diffPixels, 0);
+  assert.equal(checkOrder(G, [thing('a', [0, 0, 0, 1, 1, 0]), thing('b', [1, 0, 0, 1, 1, 0])]).verdict, '합격', '맞닿은 러그는 괜찮아요');
+});
+test('나5 납작한 그림이 상자의 속을 가로지르면 파고든 거예요', () => { const r = checkOrder(G, [thing('box', [0, 0, 0, 2, 2, 1]), thing('sheet', [1, 1, 0.5, 2, 2, 0])]); assert.deepEqual(r.overlaps, [['box', 'sheet']]); assert.equal(r.knots.length, 0); });
+test('나2 나3 납작한 그림이 섞인 무작위 장면', () => {
+  for (let s = 0; s < 60; s++) { const r = random(s + 900), scene = randomScene(s * 7 + 2, 7, true); for (let k = 0; k < 3; k++) { const t = thing(`flat${k}`, [r() * 6 | 0, r() * 6 | 0, (k + 1) * 0.5 + 0.013 * k, 1 + r() * 3 | 0, 1 + r() * 3 | 0, 0]); if (scene.every(o => !boxesOverlap(o.boxes[0], t.boxes[0]))) scene.push(t); }
+    const a = checkOrder(G, scene); assert.deepEqual(solveOrder(G, shuffle(scene, r)).order, a.order); if (a.order && !a.flatTies.length) assert.equal(a.diffPixels, 0); }
+});
 test('나5 틀린 예: 파고든 상자', () => { const r = checkOrder(G, [thing('a', [0, 0, 0, 2, 2, 1]), thing('b', [1, 1, 0, 2, 2, 1])]); assert.equal(r.verdict, '불합격'); assert.deepEqual(r.overlaps, [['a', 'b']]); });
 
 for (const [name, g, tall] of [['마름모, 바닥에 놓인 물체', G, false], ['마름모, 떠 있거나 쌓인 물체', G, true], ['네모 타일', SQ, true]] as [string, Grid, boolean][]) {

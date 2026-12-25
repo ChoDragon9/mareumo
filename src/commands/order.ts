@@ -2,60 +2,74 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { planCuts, type Cut } from '../core/cut.ts';
-import { checkOrder, drawAll, type Placed } from '../core/order-check.ts';
+import { checkOrder, drawAll } from '../core/order-check.ts';
+import type { BadSpot } from '../core/walk-in.ts';
 import { writeCutScene } from '../io/cut-files.ts';
 import { orderPicture } from '../io/order-picture.ts';
 import { writePng } from '../io/png.ts';
-import { describeGrid, loadScene } from '../io/scene.ts';
+import { describeGrid, loadScene, type SceneObject } from '../io/scene.ts';
 import { list, type Outcome } from '../report.ts';
 
 export function orderCommand(file: string, out: string | null): Outcome {
-  const scene = loadScene(file), g = scene.grid, r = checkOrder(g, scene.objects), text: string[] = [], n = scene.objects.length;
-  const plan = r.knots.length ? planCuts(g, scene.objects, r.knots) : null;
+  const scene = loadScene(file), g = scene.grid, r = checkOrder(g, scene.objects, scene.walker?.size), text: string[] = [], n = scene.objects.length;
+  const badSpots = r.walk?.bad ?? [], plan = r.knots.length || badSpots.length ? planCuts(g, scene.objects, r.knots, r.walk ?? undefined) : null;
   if (r.verdict === '합격') text.push(`합격: 물체 ${n}개를 아래 순서로 그리면 앞뒤가 모두 맞아요.`);
-  else if (r.verdict === '확인 필요') text.push(`확인 필요: 순서는 풀렸지만, 상자 밖으로 나온 그림이 다른 물체와 겹치는 곳이 ${r.unsure.length}곳 있어요.`);
-  else text.push(`불합격: ${[r.knots.length ? `어떤 순서로도 그릴 수 없는 묶음이 ${r.knots.length}개` : '', r.overlaps.length ? `서로 파고든 쌍이 ${r.overlaps.length}개` : ''].filter(Boolean).join(', ')} 있어요.`);
-  for (const [i, k] of r.knots.entries()) {
-    text.push(``, `물고 물린 묶음 ${i + 1}: ${k.join(', ')}`);
-    const inside = r.pairs.filter(p => k.includes(p.back) && k.includes(p.front));
-    for (const p of inside.slice(0, 12)) text.push(`- 앞: ${p.front}, 뒤: ${p.back}`);
-    if (inside.length > 12) text.push(`- 그 밖에 ${inside.length - 12}쌍`);
-  }
+  else if (r.verdict === '확인 필요') text.push(`확인 필요: 순서는 풀렸지만 앞뒤를 정할 수 없는 곳이 ${r.unsure.length + r.flatTies.length}곳 있어요.`);
+  else text.push(`불합격: ${[r.knots.length ? `어떤 순서로도 그릴 수 없는 묶음이 ${r.knots.length}개` : '', r.overlaps.length ? `서로 파고든 쌍이 ${r.overlaps.length}개` : '', badSpots.length ? `사람이 서면 그릴 수 없게 되는 자리가 ${badSpots.length}곳` : ''].filter(Boolean).join(', ')} 있어요.`);
+  for (const [i, k] of r.knots.entries()) text.push('', `물고 물린 묶음 ${i + 1}: ${k.join(', ')}`, ...list(r.pairs.filter(p => k.includes(p.back) && k.includes(p.front)), p => `- 앞: ${p.front}, 뒤: ${p.back}`));
+  const groups = groupSpots(badSpots);
+  if (groups.length) text.push('', `사람(${r.walk!.size.join('×')}칸)이 서면 물체의 앞이면서 뒤가 되는 자리`, ...list(groups, s => `- ${s.with.join(', ')}: ${s.count}곳 (예: 가운데가 x ${round(s.at[0])}, y ${round(s.at[1])}칸)`));
   if (plan) {
     text.push('', '이렇게 자르면 풀려요', ...list(plan.cuts, c => `- ${sayCut(c, scene.objects, plan.pieces.filter(p => p.owner === c.owner).length)}`));
-    text.push(out ? '- 자른 장면을 cut.json에 저장했어요. 그 파일로 다시 돌리면 순서가 나와요' : '- --out 폴더를 적으면 자른 장면과 그림을 저장해 드려요');
+    text.push(out ? '- 자른 장면을 cut 폴더의 cut.json에 저장했어요. 그 파일로 다시 돌리면 순서가 나와요' : '- --out 폴더를 적으면 자른 장면과 그림을 저장해 드려요');
   }
-  if (r.overlaps.length) text.push(``, '파고든 쌍 (자리를 옮기거나 상자를 줄여 주세요)', ...list(r.overlaps, ([a, b]) => `- ${a} 와 ${b}`));
-  if (r.unsure.length) text.push(``, '상자로는 앞뒤를 알 수 없는 곳 (상자를 키우거나 그림을 나눠 주세요)', ...list(r.unsure, u => `- ${u.a} 와 ${u.b}: ${u.pixels}픽셀 (상자 밖으로 나온 그림: ${u.from.join(', ')})`));
-  if (r.order) text.push(``, `그리는 순서 (뒤에서 앞으로): ${n <= 40 ? r.order.join(' → ') : `${r.order.slice(0, 12).join(' → ')} → … (모두 ${n}개는 order.json에)`}`);
-  if (r.order) text.push('', ...(r.yFlips.length
+  if (r.overlaps.length) text.push('', '파고든 쌍 (자리를 옮기거나 상자를 줄여 주세요)', ...list(r.overlaps, ([a, b]) => `- ${a}, ${b}`));
+  if (r.flatTies.length) text.push('', '같은 높이에 겹쳐 깔린 납작한 그림 (위에 깔 것의 z를 0.01 올려 주세요)', ...list(r.flatTies, ([a, b]) => `- ${a}, ${b}`));
+  if (r.unsure.length) text.push('', '상자로는 앞뒤를 알 수 없는 곳 (상자를 키우거나 그림을 나눠 주세요)', ...list(r.unsure, u => `- ${u.a}, ${u.b}: ${u.pixels}픽셀 겹침 (상자 밖으로 나온 그림: ${u.from.join(', ')})`));
+  if (r.order) text.push('', `그리는 순서 (뒤에서 앞으로): ${n <= 40 ? r.order.join(' → ') : `${r.order.slice(0, 12).join(' → ')} → … (모두 ${n}개는 order.json에)`}`);
+
+  const notes: string[] = [];
+  if (r.order) notes.push(...(r.yFlips.length
     ? [`알림: 엔진 기본 정렬(앞 꼭짓점의 화면 Y)로 그리면 ${r.yFlips.length}쌍이 뒤집혀요.`, ...list(r.yFlips, f => `- 앞: ${f.front} (Y ${+f.frontY.toFixed(1)}), 뒤: ${f.back} (Y ${+f.backY.toFixed(1)})${f.tie ? '. Y가 같아서 순서를 장담할 수 없어요' : ''}`)]
     : ['알림: 이 장면은 엔진 기본 정렬(앞 꼭짓점의 화면 Y)로도 앞뒤가 맞아요.']));
-  if (scene.notes.length) text.push(...(r.order ? [] : ['']), ...scene.notes.map(s => `알림: ${s}`));
-  if (r.diffPixels) text.push(`알림: 순서대로 그린 그림이 참값과 ${r.diffPixels}픽셀 달라요. mareumo의 버그일 수 있으니 이 장면 파일을 알려 주세요.`);
+  const outside = r.outside.filter(o => o.pixels);
+  if (outside.length) notes.push('알림: 상자의 화면 윤곽 밖으로 나온 그림이 있어요. 비율이 크면 상자 크기나 anchor를 잘못 적었을 수 있어요.', ...list([...outside].sort((a, b) => b.percent - a.percent), o => `- ${o.id}: ${o.pixels}픽셀 (그림의 ${o.percent}%)`));
+  notes.push(r.walk ? `알림: 걸어 들어가는 검사는 자리 ${r.walk.checked}곳을 ${round(r.walk.step)}칸 간격으로 봤어요. 이보다 좁은 자리는 놓칠 수 있어요.` : '알림: 걸어 들어가는 검사는 하지 않았어요. 장면에 "walker": {"size": [0.5, 0.5, 1.5]}처럼 사람 크기를 적으면 해요.');
+  notes.push(...scene.notes.map(s => `알림: ${s}`));
+  if (r.diffPixels) notes.push(`알림: 순서대로 그린 그림이 참값과 ${r.diffPixels}픽셀 달라요. mareumo의 버그일 수 있으니 이 장면 파일을 알려 주세요.`);
 
-  const { drawn, ...data } = r;
-  const json = {
-    tool: 'mareumo order', verdict: r.verdict, scene: file, grid: { ...g, about: describeGrid(g) },
-    order: r.order, index: r.order ? Object.fromEntries(r.order.map((id, i) => [id, i])) : null,
-    knots: r.knots, overlaps: r.overlaps, unsure: r.unsure, cut: plan, ySortFlips: r.yFlips, pairs: r.pairs, diffPixels: data.diffPixels, notes: scene.notes,
-  };
-  const files: string[] = [];
+  const files: string[] = []; let labels: Record<string, string> = {};
   if (out) {
-    mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, 'order.json'), JSON.stringify(json, null, 2)); files.push(join(out, 'order.json'), join(out, 'order.png'));
+    mkdirSync(out, { recursive: true }); files.push(join(out, 'order.json'), join(out, 'order.png'));
     let after: Parameters<typeof orderPicture>[3];
     if (plan) {
       files.push(...writeCutScene(scene, plan, join(out, 'cut')));
-      const made = loadScene(join(out, 'cut', 'cut.json')).objects; after = { order: plan.order, drawn: drawAll(g, made as Placed[], id => plan.pieces.find(p => p.id === id)?.owner ?? id) };
+      const made = loadScene(join(out, 'cut', 'cut.json')).objects; after = { order: plan.order, drawn: drawAll(g, made, id => plan.pieces.find(p => p.id === id)?.owner ?? id) };
     }
-    writePng(join(out, 'order.png'), orderPicture(g, scene.objects, r, after));
+    const pic = orderPicture(g, scene.objects, r, after); labels = pic.labels; writePng(join(out, 'order.png'), pic.image);
+    const numbered = Object.entries(labels).filter(([id, label]) => !label.includes(id));
+    const say = (v: [string, string][]) => v.map(([id, label]) => `${label} = ${id}`).join(', '), isPiece = (id: string) => plan?.pieces.some(p => p.id === id), first = numbered.filter(([id]) => !isPiece(id)), later = numbered.filter(([id]) => isPiece(id));
+    if (numbered.length > 40) text.push('', '그림의 번호가 무엇인지는 order.json의 labels에 있어요'); else if (numbered.length) text.push('', ...(first.length ? [`그림의 번호: ${say(first)}`] : []), ...(later.length ? [`자른 뒤 그림의 번호: ${say(later)}`] : []));
   }
-  return { verdict: r.verdict, text, json, files };
+  const json = {
+    tool: 'mareumo order', verdict: r.verdict, scene: file, grid: { ...g, about: describeGrid(g) },
+    order: r.order, index: r.order ? Object.fromEntries(r.order.map((id, i) => [id, i])) : null,
+    knots: r.knots, overlaps: r.overlaps, flatTies: r.flatTies, unsure: r.unsure, outside: r.outside, walk: r.walk, cut: plan, ySortFlips: r.yFlips, pairs: r.pairs, diffPixels: r.diffPixels, labels, notes: scene.notes,
+  };
+  if (out) writeFileSync(join(out, 'order.json'), JSON.stringify(json, null, 2));
+  return { verdict: r.verdict, text: [...text, '', ...notes], json, files };
 }
 
-function sayCut(c: Cut, objects: { id: string; at: number[] }[], pieces: number): string {
+const round = (v: number) => +v.toFixed(3);
+
+function groupSpots(bad: BadSpot[]): { with: string[]; count: number; at: [number, number] }[] {
+  const m = new Map<string, { with: string[]; count: number; at: [number, number] }>();
+  for (const b of bad) { const k = b.with.join('\0'), g = m.get(k); if (g) g.count++; else m.set(k, { with: b.with, count: 1, at: b.at }); }
+  return [...m.values()].sort((a, b) => b.count - a.count);
+}
+
+function sayCut(c: Cut, objects: SceneObject[], pieces: number): string {
   if (c.kind === 'boxes') return `${c.owner}: 나눠 적은 상자를 떼어 그림 ${pieces}장으로 나눠요`;
   const k = { x: 0, y: 1, z: 2 }[c.axis!], at = objects.find(o => o.id === c.owner)!.at[k], where = { x: 'x(오른쪽 아래)', y: 'y(왼쪽 아래)', z: '높이' }[c.axis!];
-  return `${c.owner}: ${where} ${+c.at!.toFixed(3)}칸 자리에서 잘라요 (물체 안에서는 ${+(c.at! - at).toFixed(3)}칸)`;
+  return `${c.owner}: ${where} ${round(c.at!)}칸 자리에서 잘라요 (물체 안에서는 ${round(c.at! - at)}칸)`;
 }

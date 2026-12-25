@@ -1,7 +1,8 @@
 // 장면 하나의 앞뒤 순서를 풀고, 직접 그려서 참값과 견주고, 상자로는 알 수 없는 겹침을 찾아요 (나1~나5, 나8, 나9).
-import type { Grid } from './coords.ts';
+import type { Grid, Vec3 } from './coords.ts';
 import type { Box } from './occlude.ts';
 import { anchorPoint, solveOrder, type OrderResult } from './order.ts';
+import { walkIn, type WalkIn } from './walk-in.ts';
 import { countDiff, drawBoxes, paint, truth, unionRect, type Layer, type RGB, type Rect } from './raster.ts';
 
 export interface Placed { id: string; boxes: Box[]; sprite?: { anchor: [number, number]; image: { width: number; height: number; data: Uint8Array } } }
@@ -55,10 +56,20 @@ export function findUnsure(objects: Placed[], d: Drawn, r: OrderResult): Unsure[
   return out;
 }
 
-export interface OrderReport extends OrderResult { verdict: '합격' | '불합격' | '확인 필요'; unsure: Unsure[]; diffPixels: number | null; drawn: Drawn }
+/** 나8: 물체마다 상자의 화면 윤곽 밖으로 나온 그림이 얼마나 되는지. 합격선은 없고, 상자나 anchor를 잘못 적으면 커져요. */
+export interface Outside { id: string; pixels: number; percent: number }
+export function measureOutside(objects: Placed[], d: Drawn): Outside[] {
+  return objects.filter(o => o.sprite).map(o => {
+    const L = d.layers.get(o.id)!, B = d.boxLayers.get(o.id)!; let all = 0, out = 0;
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) { if (!L.rgba[(y * L.w + x) * 4 + 3]) continue; all++; const bx = x + L.x - B.x, by = y + L.y - B.y; if (bx < 0 || by < 0 || bx >= B.w || by >= B.h || B.depth[by * B.w + bx] === -Infinity) out++; }
+    return { id: o.id, pixels: out, percent: all ? +(out / all * 100).toFixed(1) : 0 };
+  });
+}
 
-export function checkOrder(g: Grid, objects: Placed[]): OrderReport {
+export interface OrderReport extends OrderResult { verdict: '합격' | '불합격' | '확인 필요'; unsure: Unsure[]; outside: Outside[]; walk: WalkIn | null; diffPixels: number | null; drawn: Drawn }
+
+export function checkOrder(g: Grid, objects: Placed[], walker?: Vec3): OrderReport {
   const r = solveOrder(g, objects), drawn = drawAll(g, objects), unsure = findUnsure(objects, drawn, r);
-  const failed = r.knots.length > 0 || r.overlaps.length > 0;
-  return { ...r, unsure, drawn, diffPixels: r.order && !r.overlaps.length ? paintDiff(drawn, r.order) : null, verdict: failed ? '불합격' : unsure.length ? '확인 필요' : '합격' };
+  const walk = walker ? walkIn(g, objects, walker) : null, failed = r.knots.length > 0 || r.overlaps.length > 0 || !!walk?.bad.length;
+  return { ...r, unsure, outside: measureOutside(objects, drawn), walk, drawn, diffPixels: r.order && !r.overlaps.length && !r.flatTies.length ? paintDiff(drawn, r.order) : null, verdict: failed ? '불합격' : unsure.length || r.flatTies.length ? '확인 필요' : '합격' };
 }

@@ -1,6 +1,6 @@
 // 물체를 점으로 찍기. 참값 그림과 덮어 그린 그림이 같은 규칙을 쓰도록 물체마다 한 번만 찍어 두고 함께 써요 (나2).
 import { EPS, eyeDir, toScreen, toTile, type Grid } from './coords.ts';
-import type { Box } from './occlude.ts';
+import { isFlat, type Box } from './occlude.ts';
 
 /** 화면의 한 조각. depth는 눈 쪽으로 얼마나 가까운지예요 (클수록 앞). 비어 있는 점은 -Infinity */
 export interface Layer { x: number; y: number; w: number; h: number; rgba: Uint8Array; depth: Float64Array }
@@ -20,10 +20,12 @@ export function drawBoxes(g: Grid, boxes: Box[], color: RGB): Layer {
   const r = screenRect(g, boxes), L: Layer = { ...r, rgba: new Uint8Array(r.w * r.h * 4), depth: new Float64Array(r.w * r.h).fill(-Infinity) }, d = eyeDir(g);
   const unit = [g.W / 2, g.W / 2, g.zPx]; // 모서리 선의 굵기를 화면 1픽셀쯤으로 맞추는 값
   for (const b of boxes) {
-    const q = screenRect(g, [b]);
+    const q = screenRect(g, [b]), flat = isFlat(b);
     for (let py = q.y; py < q.y + q.h; py++) for (let px = q.x; px < q.x + q.w; px++) {
       const p = toTile(g, px + 0.5, py + 0.5); let lo = -Infinity, hi = Infinity, face = 2;
       for (let i = 0; i < 3; i++) {
+        // 납작한 그림은 두께가 없어서 윗면 하나만 봐요. 같은 높이의 윗면 위에 놓였을 때 앞에 보이도록 아주 조금(소수 오차보다 작게) 띄워요
+        if (flat && i === 2) { const t = (b.hi[2] - p[2]) / d[2] + EPS / 10; if (t < lo || t >= hi) { hi = -Infinity; break; } lo = -Infinity; hi = t; face = 2; continue; }
         if (d[i] === 0) { if (p[i] <= b.lo[i] || p[i] >= b.hi[i]) { hi = -Infinity; break; } continue; }
         lo = Math.max(lo, (b.lo[i] - p[i]) / d[i]); const t = (b.hi[i] - p[i]) / d[i]; if (t < hi) { hi = t; face = i; }
       }

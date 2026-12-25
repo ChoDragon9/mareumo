@@ -1,6 +1,6 @@
 // 그리는 순서 풀기 (기준표 나1, 나3, 나4, 나5, 나9)
 import { EPS, eyeDir, toScreen, type Grid } from './coords.ts';
-import { bounds, boxesOverlap, boxHides, type Box } from './occlude.ts';
+import { bounds, boxesOverlap, boxHides, flatsClash, type Box } from './occlude.ts';
 
 export interface Thing { id: string; boxes: Box[] }
 export interface Pair { back: string; front: string }
@@ -14,6 +14,8 @@ export interface OrderResult {
   knots: string[][];
   /** 속이 겹친 쌍 */
   overlaps: [string, string][];
+  /** 같은 높이에서 겹친 납작한 그림. 정의상 앞뒤가 없어요 */
+  flatTies: [string, string][];
   /** 앞 꼭짓점의 화면 Y로만 정렬하면 뒤집히는 쌍 */
   yFlips: YFlip[];
 }
@@ -32,9 +34,12 @@ export function solveOrder(g: Grid, input: Thing[]): OrderResult {
   const things = [...input].sort((a, b) => cmpId(a.id, b.id));
   const n = things.length, d = eyeDir(g);
   const around = things.map(t => bounds(t.boxes));
+  // 눈 쪽 방향을 따라 바닥에 내린 자리. 이것이 안 겹치면 화면에서도 안 겹쳐요
+  const shadow = around.map(b => { const p = [toScreen(g, b.lo[0], b.lo[1], b.lo[2]), toScreen(g, b.hi[0], b.lo[1], b.lo[2]), toScreen(g, b.lo[0], b.hi[1], b.lo[2]), toScreen(g, b.hi[0], b.hi[1], b.lo[2])], up = (b.hi[2] - b.lo[2]) * g.zPx; return [Math.min(...p.map(v => v[0])), Math.max(...p.map(v => v[0])), Math.min(...p.map(v => v[1])) - up, Math.max(...p.map(v => v[1]))]; });
+  const screensTouch = (a: number[], b: number[]) => a[0] < b[1] && b[0] < a[1] && a[2] <= b[3] && b[2] <= a[3];
   const Y = things.map(t => anchorPoint(g, t.boxes)[1]);
   const after: number[][] = things.map(() => []);
-  const pairs: Pair[] = [], overlaps: [string, string][] = [], yFlips: YFlip[] = [];
+  const pairs: Pair[] = [], overlaps: [string, string][] = [], flatTies: [string, string][] = [], yFlips: YFlip[] = [];
 
   const link = (back: number, front: number) => {
     after[back].push(front);
@@ -43,16 +48,17 @@ export function solveOrder(g: Grid, input: Thing[]): OrderResult {
     if (gap <= EPS * g.H) yFlips.push({ back: things[back].id, front: things[front].id, backY: Y[back], frontY: Y[front], tie: Math.abs(gap) <= EPS * g.H });
   };
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
-    const mayIJ = boxHides(around[i], around[j], d), mayJI = boxHides(around[j], around[i], d);
-    if (!mayIJ && !mayJI) continue;
-    let ij = false, ji = false, inside = false;
+    if (!screensTouch(shadow[i], shadow[j])) continue;
+    let ij = false, ji = false, inside = false, tie = false;
     for (const a of things[i].boxes) for (const b of things[j].boxes) {
       // 파고든 자리에서는 누가 앞인지 정할 수 없으니 순서를 만들지 않고 따로 알려요 (나5)
       if (boxesOverlap(a, b)) { inside = true; continue; }
+      if (flatsClash(a, b)) { tie = true; continue; }
       if (!ij && boxHides(a, b, d)) ij = true;
       if (!ji && boxHides(b, a, d)) ji = true;
     }
     if (inside) overlaps.push([things[i].id, things[j].id]);
+    if (tie) flatTies.push([things[i].id, things[j].id]);
     if (ij) link(j, i);
     if (ji) link(i, j);
   }
@@ -62,7 +68,7 @@ export function solveOrder(g: Grid, input: Thing[]): OrderResult {
   const key = Y.map(v => Math.round(v * 1e6));
   const byYThenId = (a: number, b: number) => key[a] - key[b] || cmpId(things[a].id, things[b].id);
   const order = knots.length ? null : topological(after, byYThenId).map(i => things[i].id);
-  return { order, pairs, knots, overlaps, yFlips };
+  return { order, pairs, knots, overlaps, flatTies, yFlips };
 }
 
 /** 앞에 놓일 것이 남지 않은 물체 가운데 cmp가 가장 작은 것부터 꺼내요. */

@@ -10,31 +10,33 @@ import { newImage, type Image } from './png.ts';
 const BG = [30, 33, 40], LINE = [62, 68, 80], RED = [255, 70, 70], GREEN = [90, 210, 130], AMBER = [255, 190, 60], WHITE = [255, 255, 255];
 const PAD = 12, HEAD = 22;
 
+/** 그림에 적은 이름표. 번호만 적힌 물체는 글과 JSON에서 무엇인지 알려 줘야 해요. */
 export interface Mark { id: string; label: string; tone: 'plain' | 'bad' | 'warn' }
-interface Panel { title: string; tone: number[]; pixels: Uint8Array; marks: Mark[]; wrong?: Uint8Array }
+interface Panel { title: string; tone: number[]; pixels: Uint8Array; marks: Mark[]; wrong?: Uint8Array; spots?: [number, number][] }
 
 /** 앞 꼭짓점의 화면 Y로만 줄을 세운 순서 (엔진 기본 방식) */
 export function yOrder(g: Grid, objects: { id: string; boxes: Box[] }[]): string[] {
   return objects.map(o => ({ id: o.id, y: anchorPoint(g, o.boxes)[1] })).sort((a, b) => a.y - b.y || (a.id < b.id ? -1 : 1)).map(o => o.id);
 }
 
-export function orderPicture(g: Grid, objects: { id: string; boxes: Box[] }[], r: OrderReport, after?: { order: string[]; drawn: Drawn }): Image {
+export function orderPicture(g: Grid, objects: { id: string; boxes: Box[] }[], r: OrderReport, after?: { order: string[]; drawn: Drawn }): { image: Image; labels: Record<string, string> } {
   const d = r.drawn, panels: Panel[] = [], bad = new Set([...r.knots.flat(), ...r.overlaps.flat()]), warn = new Set(r.unsure.flatMap(u => [u.a, u.b]));
   const stack = (dr: Drawn, order: string[]) => paint(dr.view, order.map(id => dr.layers.get(id)!));
   const plain = (order: string[]): Mark[] => order.map((id, i) => ({ id, label: canWrite(id) && order.length <= 40 ? `${i + 1} ${id}` : `${i + 1}`, tone: warn.has(id) ? 'warn' : 'plain' }));
   if (r.order && !bad.size) {
-    const good = stack(d, r.order); panels.push({ title: 'ORDER', tone: GREEN, pixels: good, marks: plain(r.order) });
+    const good = stack(d, r.order); panels.push({ title: 'ORDER', tone: GREEN, pixels: good, marks: plain(r.order), spots: r.walk?.bad.map(b => b.at) });
     if (r.yFlips.length) {
       const y = yOrder(g, objects), px = stack(d, y), wrong = new Uint8Array(d.view.w * d.view.h);
       for (let i = 0; i < wrong.length; i++) if ([0, 1, 2, 3].some(k => good[i * 4 + k] !== px[i * 4 + k])) wrong[i] = 1;
       panels.push({ title: 'Y-SORT', tone: RED, pixels: px, marks: y.map((id, i) => ({ id, label: `${i + 1}`, tone: 'plain' })), wrong });
     }
+    if (after) panels.push({ title: 'AFTER CUT', tone: GREEN, pixels: stack(after.drawn, after.order), marks: after.order.map((id, i) => ({ id, label: canWrite(id) ? `${i + 1} ${id}` : `${i + 1}`, tone: 'plain' })) });
   } else {
     const ids = [...d.layers.keys()];
     panels.push({ title: r.knots.length ? 'NO ORDER' : 'OVERLAP', tone: RED, pixels: d.truth, marks: ids.map((id, i) => ({ id, label: canWrite(id) ? id : `${i + 1}`, tone: bad.has(id) ? 'bad' : 'plain' })) });
     if (after) panels.push({ title: 'AFTER CUT', tone: GREEN, pixels: stack(after.drawn, after.order), marks: after.order.map((id, i) => ({ id, label: canWrite(id) ? `${i + 1} ${id}` : `${i + 1}`, tone: 'plain' })) });
   }
-  const views = panels.map((_, i) => (i && after ? after.drawn : d));
+  const views = panels.map(p => (p.title === 'AFTER CUT' ? after!.drawn : d));
   const k = Math.max(1, Math.min(8, Math.floor(760 / Math.max(...views.map(v => Math.max(v.view.w, v.view.h))))));
   const width = views.reduce((s, v) => s + v.view.w * k + PAD * 2, 0), height = Math.max(...views.map(v => v.view.h)) * k + PAD * 2 + HEAD * 2, img = newImage(width, height);
   const dot = (x: number, y: number, c: number[]) => { if (x < 0 || y < 0 || x >= width || y >= height) return; const i = (y * width + x) * 4; img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255; };
@@ -51,6 +53,7 @@ export function orderPicture(g: Grid, objects: { id: string; boxes: Box[] }[], r
     writeText(p.title, left + PAD, PAD, 2, (x, y) => dot(x, y, p.tone));
     // 테두리 먼저, 이름표는 맨 위에
     for (const m of p.marks) if (m.tone !== 'plain') outline(dr.layers.get(m.id)!, (x, y) => { for (let b = 0; b < k; b++) for (let a = 0; a < k; a++) dot((x - v.x) * k + a + ox, (y - v.y) * k + b + oy, m.tone === 'bad' ? RED : AMBER); });
+    for (const [x, y] of p.spots ?? []) { const [sx, sy] = toScreen(g, x, y), cx = Math.round((sx - v.x) * k) + ox, cy = Math.round((sy - v.y) * k) + oy; for (let b = -2; b <= 2; b++) for (let a = -4; a <= 4; a++) if (Math.abs(a) / 2 + Math.abs(b) <= 2) dot(cx + a, cy + b, RED); }
     const taken: Rect[] = [];
     for (const m of [...p.marks].reverse()) {
       const L = dr.layers.get(m.id)!, top = topPoint(L), size = v.w * k > 300 ? 2 : 1, w = textWidth(m.label, size) + 6, h = 7 * size + 6;
@@ -64,7 +67,7 @@ export function orderPicture(g: Grid, objects: { id: string; boxes: Box[] }[], r
     }
     left += v.w * k + PAD * 2;
   });
-  return img;
+  return { image: img, labels: Object.fromEntries([...panels[0].marks, ...(panels.find(p => p.title === 'AFTER CUT')?.marks.filter(m => !panels[0].marks.some(q => q.id === m.id)) ?? [])].map(m => [m.id, m.label])) };
 }
 
 function topPoint(L: Layer): [number, number] {
