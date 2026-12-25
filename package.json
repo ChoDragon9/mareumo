@@ -1,0 +1,12 @@
+{
+  "name": "mareumo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞는지 재는 명령줄 툴",
+  "type": "module",
+  "bin": { "mareumo": "bin/mareumo.js" },
+  "engines": { "node": ">=22.6" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test \"test/**/*.test.ts\""
+  }
+}

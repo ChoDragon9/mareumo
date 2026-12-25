@@ -1,0 +1,6 @@
+// 참값: 한 장면을 깊이 버퍼로 그린 그림. 물체를 순서대로 덮어 그린 결과가 이것과 같아야 앞뒤 순서가 맞아요.
+import { makeCam, scene } from './figure.mjs'; import { blit, blank } from './canvas.mjs';
+export function truth(boxes, W = 64) { const cam = makeCam(W); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const b of boxes) for (const x of [b.x, b.x + b.w]) for (const y of [b.y, b.y + b.d]) for (const z of [b.z ?? 0, (b.z ?? 0) + b.h]) { const [a, c] = cam.p(x, y, z); x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, c); y1 = Math.max(y1, c); }
+  const ox = Math.ceil(-x0) + 2, oy = Math.ceil(-y0) + 2, w = Math.ceil(x1) + ox + 2, h = Math.ceil(y1) + oy + 2, draw = (s, b) => { const c = b.color; s.box(b.x, b.y, b.z ?? 0, b.x + b.w, b.y + b.d, (b.z ?? 0) + b.h, [c, c.map(v => v * .8), c.map(v => v * .62)]); };
+  const all = scene(w, h, ox, oy, cam); boxes.forEach(b => draw(all, b)); const each = boxes.map(b => { const s = scene(w, h, ox, oy, cam); draw(s, b); return s.img; });
+  return { full: all.img, each, paint: order => { const c = blank(w, h); for (const i of order) blit(c, each[i], 0, 0); return c; }, diff: order => { const c = blank(w, h); for (const i of order) blit(c, each[i], 0, 0); let n = 0; for (let i = 0; i < w * h; i++) { let d = 0; for (let k = 0; k < 4; k++) d = Math.max(d, Math.abs(c.data[i * 4 + k] - all.img.data[i * 4 + k])); if (d > 2) n++; } return n; } }; }
