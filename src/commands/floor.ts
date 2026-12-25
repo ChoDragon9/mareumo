@@ -11,7 +11,10 @@ import { InputError } from '../io/scene.ts';
 import type { Outcome } from '../report.ts';
 import { real } from './look.ts';
 
-export interface FloorOptions { tile?: string; view?: string; from?: string; cover?: string; mend?: string }
+export interface FloorOptions { tile?: string; view?: string; from?: string; cover?: string; mend?: string; patch?: string }
+
+/** 무늬 한 변의 이만큼을 넘게 걸친 곳은 --patch로도 덮지 않아요. 밝기가 고르지 않은 무늬나 이음새가 넓게 걸리는데, 덮으면 무늬가 망가져요 (4분의 1은 임시. 덮을지에만 쓰고 판정에는 쓰지 않아요) */
+const PATCH_SIDE = 1 / 4;
 
 export function floorCommand(file: string, out: string | null, o: FloorOptions): Outcome {
   const bad: string[] = [], view = (o.view ?? 'diamond') as View; let src: Image | null = null, W = 64, H = 32, N = 1;
@@ -21,32 +24,38 @@ export function floorCommand(file: string, out: string | null, o: FloorOptions):
   else if (src && !o.from) { W = src.width; H = view === 'diamond' ? Math.round(src.width / 2) : src.height; }
   if (!bad.length && view === 'diamond') { if (H >= W) bad.push(`바닥 한 칸이 ${W}×${H}이면 마름모 시점의 각도가 나오지 않아요. 세로가 가로보다 작아야 해요`); if (W % 2 || H % 2) bad.push(`바닥 한 칸이 ${W}×${H}px이면 이웃 타일이 반 픽셀씩 밀려요. 마름모 타일의 가로와 세로는 짝수로 적어 주세요`); }
   if (o.cover !== undefined) { const m = /^(\d+)(?:[x×,](\d+))?$/i.exec(o.cover); if (!o.from) bad.push('--cover는 --from square와 함께 써요. 네모 무늬 한 장이 바닥 몇 칸을 덮는지예요'); else if (!m || +m[1] < 1 || +m[1] > 64) bad.push(`--cover는 4처럼 무늬 한 장이 덮을 칸 수를 1부터 64까지로 적어 주세요 (지금 "${o.cover}")`); else if (m[2] !== undefined && m[2] !== m[1]) bad.push(`--cover는 가로와 세로가 같아야 해요. 4x4나 4처럼 적어 주세요 (지금 "${o.cover}")`); else N = +m[1]; }
-  if (o.mend !== undefined && !o.from) bad.push('--mend는 --from square와 함께 써요. 네모 무늬의 이음새와 얼룩을 손봐요');
+  if (o.mend !== undefined && !o.from) bad.push('--mend는 --from square와 함께 써요. 네모 무늬의 이음새를 손봐요'); if (o.patch !== undefined && !o.from) bad.push('--patch는 --from square와 함께 써요. 네모 무늬의 얼룩을 덮어요');
   if (o.from && view === 'square') bad.push('네모 타일은 네모 무늬를 그대로 쓰면 돼서 만들 것이 없어요'); if (o.from && !out) bad.push('--from square로 만든 타일을 저장할 --out 폴더를 적어 주세요');
   if (W * N * H * N > 4_000_000) bad.push(N > 1 ? `만들 타일이 ${W * N}×${H * N}px이라 너무 커요. --cover나 --tile을 줄여 주세요` : `바닥 한 칸이 ${W}×${H}px이라 너무 커요`);
   if (bad.length || !src) throw new InputError(bad);
 
   const text: string[] = [], notes: string[] = [], files: string[] = [], name = basename(file).replace(/\.png$/i, ''); let img: Pixels = src, made: string | null = null;
-  // 네모 무늬: 얼룩과 이음새를 보고, --mend면 손본 뒤에 타일을 만들어요 (검수 P37, P38)
+  // 네모 무늬: 얼룩과 이음새를 보고, --patch면 얼룩을 덮고 --mend면 양 끝을 이은 뒤에 타일을 만들어요 (검수 P37, P38)
+  // 얼룩 기준(MAD의 5배)은 출처가 없는 임시 값이라 알림에만 쓰고 판정에는 쓰지 않아요. 덮는 것도 일부러 그린 꽃이나 돌을 지울 수 있어서 --patch를 적었을 때만 해요 (검수 4, 5)
   let pattern: Pixels = src, spots: Spot[] = [], mended: string | null = null; const did: string[] = [], n1 = (v: number) => +v.toFixed(1), TW = W * N, TH = H * N; let mendJson: object | null = null;
   if (o.from) {
-    spots = findSpots(src); const at = (list: Spot[]) => list.slice(0, 3).map(p => `(${p.at[0]}, ${p.at[1]})의 ${p.at[2]}×${p.at[3]}px`).join(', ') + (list.length > 3 ? ' 등' : '');
+    const wide = (p: Spot) => p.at[2] > src.width * PATCH_SIDE || p.at[3] > src.height * PATCH_SIDE;
+    const at = (list: Spot[]) => list.slice(0, 3).map(p => `(${p.at[0]}, ${p.at[1]})의 ${p.at[2]}×${p.at[3]}px`).join(', ') + (list.length > 3 ? ' 등' : '');
+    spots = findSpots(src); const covered = o.patch !== undefined ? spots.filter(p => !wide(p)) : []; let seams: { before: number[]; after: number[] } | null = null;
+    if (covered.length) { pattern = patchSpots(pattern, covered); did.push(`둘레와 다른 얼룩 ${covered.length}곳을 무늬의 다른 곳으로 덮었어요: ${at(covered)}`); }
     if (o.mend !== undefined) {
-      if (spots.length) { pattern = patchSpots(pattern, spots); did.push(`둘레와 다른 얼룩 ${spots.length}곳을 무늬의 다른 곳으로 덮었어요: ${at(spots)}`); }
-      const before = squareSeams(pattern); if (before.some(q => q.stands)) { pattern = mendSeams(pattern); const after = squareSeams(pattern); did.push(`무늬의 양 끝을 섞어 이었어요. 이음새를 건너는 차이가 ${before.map((q, k) => `${k ? '위아래' : '좌우'} ${n1(q.seam)} → ${n1(after[k].seam)}`).join(', ')}이 됐어요`); mendJson = { spots, seams: { before: before.map(q => q.seam), after: after.map(q => q.seam) } }; } else if (spots.length) mendJson = { spots, seams: null };
-      const left = did.length ? findSpots(pattern) : []; if (did.length) { mended = join(out!, `${name}.mended.png`); spots = left; }
-      if (!did.length) notes.push('--mend를 적으셨지만 손볼 얼룩이나 이음새가 없어서 무늬를 그대로 썼어요');
-      else notes.push('손본 무늬는 섞은 띠(한 변의 8분의 1)가 조금 달라 보일 수 있어요. 벽돌처럼 줄이 있는 무늬는 줄이 겹쳐 보일 수 있으니 floor.png를 봐 주세요');
+      const before = squareSeams(pattern);
+      if (before.some(q => q.stands)) { pattern = mendSeams(pattern); const after = squareSeams(pattern); seams = { before: before.map(q => q.seam), after: after.map(q => q.seam) }; did.push(`무늬의 양 끝을 섞어 이었어요. 이음새를 건너는 차이가 ${before.map((q, k) => `${k ? '위아래' : '좌우'} ${n1(q.seam)} → ${n1(after[k].seam)}`).join(', ')}이 됐어요`); notes.push('손본 무늬는 섞은 띠(한 변의 8분의 1)가 조금 달라 보일 수 있어요. 벽돌처럼 줄이 있는 무늬는 줄이 겹쳐 보일 수 있으니 floor.png를 봐 주세요'); }
+      else notes.push('--mend를 적으셨지만 이을 이음새가 없어서 양 끝은 그대로 뒀어요');
     }
-    if (spots.length) notes.push(`무늬에 둘레와 다른 얼룩이 ${spots.length}곳 ${did.length ? '남았어요' : '있어요'}: ${at(spots)}. 그림 구석의 표시(워터마크)일 수 있어요. 깔면 타일마다 되풀이돼요${did.length ? '' : '. --mend를 붙이면 무늬의 다른 곳으로 덮어요'}`);
+    if (o.patch !== undefined && !covered.length) notes.push('--patch를 적으셨지만 덮을 얼룩이 없어요');
+    if (did.length) { mended = join(out!, `${name}.mended.png`); spots = findSpots(pattern); mendJson = { spots: covered, seams }; }
+    const small = spots.filter(p => !wide(p)), large = spots.filter(wide);
+    if (small.length) notes.push(`무늬에 둘레와 다른 얼룩이 ${small.length}곳 ${covered.length ? '남았어요' : '있어요'}: ${at(small)}. 그림 구석의 표시(워터마크)면 깔 때 타일마다 되풀이돼요${o.patch !== undefined ? '' : '. --patch를 붙이면 무늬의 다른 곳으로 덮어요'}. 일부러 그린 꽃이나 돌이면 그대로 두세요. 얼룩 기준은 임시라 판정에는 쓰지 않아요`);
+    if (large.length) notes.push(`무늬에 넓게 걸친 곳 ${large.length}곳이 둘레와 달라요: ${at(large)}. 밝기가 고르지 않거나 양 끝이 안 이어져서일 수 있어서 --patch로도 덮지 않아요. 얼룩 기준은 임시라 판정에는 쓰지 않아요`);
     img = fromSquare(pattern, TW, TH); made = join(out!, `${name}.tile.png`);
     if (src.width !== src.height) notes.push(`무늬가 ${src.width}×${src.height}px이라 정사각형이 아니에요. 한 칸에 맞게 한쪽이 눌렸어요`); if (src.width < TW || src.height < TW) notes.push(`무늬가 ${src.width}×${src.height}px로 작아서 흐리거나 각져 보일 수 있어요. 가로세로 ${TW}px 이상이면 좋아요`);
     // 4배는 임시예요. 알림에만 써요
     if (N === 1 && Math.min(src.width, src.height) >= 4 * W) notes.push(`무늬(${src.width}px)를 바닥 한 칸(${W}px)에 다 넣어서 많이 줄였어요. 무늬가 뭉개져 보이면 --cover 4처럼 무늬 한 장이 덮을 칸 수를 적어 주세요. 그 칸 수만큼 큰 타일을 만들어요`);
     if (N > 1) notes.push(`무늬 한 장이 ${N}×${N}칸을 덮는 큰 타일이에요. 게임에서는 ${N}칸마다 한 장씩 깔아요 (게임 모듈의 floorSpots가 자리를 알려 줘요)`);
   }
-  const seen = view === 'diamond' && !o.from ? lookAt(img, W, H, 'floor') : null, wrongAngle = seen?.verdict === '불합격', r = checkFloor(img, view, TW, TH, wrongAngle, o.from ? pattern : undefined), stands = r.seams.filter(s => s.stands), boxed = view === 'diamond' && filledCorners(img, TW, TH), verdict = r.verdict === '합격' && (wrongAngle || boxed || spots.length) ? '확인 필요' : r.verdict;
-  if (made) { text.push(`${verdict}: 네모 무늬로 ${TW}×${TH}px 마름모 타일을 만들었어요${N > 1 ? ` (바닥 한 칸 ${W}×${H}px, 한 장이 ${N}×${N}칸)` : ''}. 깔아 보니 틈 ${r.gap.pixels}개, 겹침 ${r.overlap?.pixels ?? 0}개예요${stands.length ? '. 그런데 무늬의 이음새가 눈에 띄어요' : spots.length ? '. 그런데 무늬에 둘레와 다른 얼룩이 있어요' : ''}.`); if (did.length) text.push('', ...did.map(d => `- 손본 것: ${d}`), `- 손본 무늬: ${mended}`); }
+  const seen = view === 'diamond' && !o.from ? lookAt(img, W, H, 'floor') : null, wrongAngle = seen?.verdict === '불합격', r = checkFloor(img, view, TW, TH, wrongAngle, o.from ? pattern : undefined), stands = r.seams.filter(s => s.stands), boxed = view === 'diamond' && filledCorners(img, TW, TH), verdict = r.verdict === '합격' && (wrongAngle || boxed) ? '확인 필요' : r.verdict;
+  if (made) { text.push(`${verdict}: 네모 무늬로 ${TW}×${TH}px 마름모 타일을 만들었어요${N > 1 ? ` (바닥 한 칸 ${W}×${H}px, 한 장이 ${N}×${N}칸)` : ''}. 깔아 보니 틈 ${r.gap.pixels}개, 겹침 ${r.overlap?.pixels ?? 0}개예요${stands.length ? '. 그런데 무늬의 이음새가 눈에 띄어요' : ''}.`); if (did.length) text.push('', ...did.map(d => `- 손본 것: ${d}`), `- 손본 무늬: ${mended}`); }
   else if (r.verdict === '불합격') text.push(`불합격: 타일을 깔면 배경이 비치는 픽셀이 ${r.gap.pixels}개(${r.gap.percent.toFixed(2)}%) 있어요.`);
   else if (boxed) text.push('확인 필요: 마름모 바깥이 투명하지 않아서, 깔면 타일이 이웃 타일을 덮어요.', '', '- 배경색을 지우고 다시 돌려 주세요. 위에서 내려다본 네모 무늬라면 --from square로 마름모 타일을 만들 수 있어요');
   else if (stands.length) text.push('확인 필요: 틈은 없지만 이어 붙인 자리가 타일 안쪽의 어느 줄보다 튀어요.');

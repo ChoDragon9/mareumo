@@ -98,3 +98,11 @@ test('Tiled 지도로 map: start와 target 점, 네모 막힌 자리, solid 타�
   const shut = run('map', file([{ id: 62, name: '마개', x: 5 * 32, y: 6 * 32, width: 32, height: 32, rotation: 0, visible: true }]), '--out', join(dir, 'o')); assert.equal(shut.status, 1, shut.stdout); assert.match(shut.stdout, /- 보물/); assert.ok(existsSync(join(dir, 'o/map.png')));
   const no = run('map', file([], [])); assert.equal(no.status, 3); assert.match(no.stdout, /walker/);
 });
+
+test('P39 검수6 Tiled 지도 속성 hiders: fade면 가려지는 자리를 세지 않고, 없거나 solid면 확인 필요, 틀린 값은 입력 오류예요', () => {
+  const marks = { id: 7, name: '표시', type: 'objectgroup', draworder: 'topdown', visible: true, objects: [{ id: 60, name: 'start', point: true, x: 2 * 32, y: 9 * 32, width: 0, height: 0 }, { id: 61, name: '보물', type: 'target', point: true, x: 10 * 32, y: 10 * 32, width: 0, height: 0 }] };
+  const map = (hiders?: string) => run('map', write(tmp(), [one('탑', 5, 5, 3, 3, 3)], { extra: [marks], props: [prop('walker', '0.5x0.5x1.5'), ...(hiders === undefined ? [] : [prop('hiders', hiders)])] }));
+  for (const none of [map(), map('solid')]) { assert.equal(none.status, 2, none.stdout); assert.match(none.stdout, /완전히 가려지는 자리/); }
+  const fade = map('fade'); assert.equal(fade.status, 0, fade.stdout); assert.match(fade.stdout, /흐리게/);
+  for (const bad of ['Fade', 'blur', '']) { const r = map(bad); assert.equal(r.status, 3, `${bad}: ${r.stdout}`); assert.match(r.stdout, /hiders/); }
+});

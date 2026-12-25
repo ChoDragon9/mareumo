@@ -25,9 +25,10 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
       --sprite는 배경을 빼고, 준 칸 수에 맞게 줄이고, 여백을 자른 게임용 그림을 만들어요
       --kind figure는 사람, 나무, 통처럼 세워 두는 그림이에요. 각도는 재지 않고, 발이 닿은 자리와 키를 맞춰요.
       이때 --footprint는 몸 상자의 가로x세로x키(0.5x0.5x1.25)이고, --feet는 발이 닿은 자리(원본 그림의 픽셀)예요
-  mareumo floor <타일.png> [--tile 64x32] [--view diamond|square] [--from square [--cover 4] [--mend]] [--out 폴더]
+  mareumo floor <타일.png> [--tile 64x32] [--view diamond|square] [--from square [--cover 4] [--mend] [--patch]] [--out 폴더]
       바닥 타일을 깔아 보고 틈과 튀는 이음새를 찾아요. --from square는 네모 무늬로 꼭 맞는 마름모 타일을 만들어요
-      --cover 4는 무늬 한 장이 4×4칸을 덮는 큰 타일을 만들어요. --mend는 무늬의 양 끝을 섞어 잇고 구석의 표시 같은 얼룩을 덮어요
+      --cover 4는 무늬 한 장이 4×4칸을 덮는 큰 타일을 만들어요. --mend는 무늬의 양 끝을 섞어 잇고,
+      --patch는 구석의 표시 같은 얼룩을 덮어요. 꽃이나 돌을 일부러 그린 무늬에는 --patch를 붙이지 마세요
   mareumo guide --footprint 2x3x1.5 [--tile 64x32] [--walker 0.5x0.5x1.5] --out 폴더
       그림을 받기 전에 AI에게 함께 줄 밑그림과 요청 문장을 만들어요. --walker는 사람의 크기예요. 키를 막대로 그리고 요청 글에 넣어요
   mareumo game --out 폴더
@@ -44,7 +45,7 @@ const COMMANDS: Record<string, { run: Command; needs: string; options: string[];
   order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일이나 Tiled 지도', options: [] },
   look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes', 'feet'], many: true },
   map: { run: ([f], o, v) => mapCommand(f, o, v), needs: '장면 파일', options: ['hiders'] },
-  floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from', 'cover'], flags: ['mend'] },
+  floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from', 'cover'], flags: ['mend', 'patch'] },
   guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile', 'walker'] },
   game: { run: (_, o) => gameCommand(o), needs: '', options: [] },
 };

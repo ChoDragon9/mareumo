@@ -36,9 +36,9 @@ test('예제 마을: 검수에서 판정이 바뀌던 크기에서도 합격이�
   for (const [name, foot, T] of [['crate', '1x1x1', '288x144'], ['crate', '1x1x1', '300x150'], ['crate', '1x1x1', '16x8'], ['wall', '1x3x1.5', '416x208'], ['wall', '1x3x1.5', '500x250']]) { const r = run('look', pic(name), '--tile', T, '--sprite', join(dir, T), '--footprint', foot); assert.equal(r.status, 0, `${name} ${T}: ${r.out}`); }
 });
 
-test('예제 마을: 받은 바닥 무늬는 그대로 쓰면 확인 필요, --mend로 손보면 합격이에요 (P37, P38)', () => {
+test('예제 마을: 받은 바닥 무늬는 그대로 쓰면 확인 필요, --mend로 이으면 합격이고 --patch로 표시를 덮어요 (P37, P38)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'village-floor-')), raw = run('floor', pic('floor'), '--from', 'square', '--tile', '256x128', '--cover', '5', '--out', join(dir, 'raw')); assert.equal(raw.status, 2, raw.out); assert.match(raw.out, /이음새가 눈에 띄어요/); assert.match(raw.out, /둘레와 다른 얼룩이 1곳/);
-  const ok = run('floor', pic('floor'), '--from', 'square', '--tile', '256x128', '--cover', '5', '--mend', '--out', join(dir, 'ok')); assert.equal(ok.status, 0, ok.out);
+  const ok = run('floor', pic('floor'), '--from', 'square', '--tile', '256x128', '--cover', '5', '--mend', '--patch', '--out', join(dir, 'ok')); assert.equal(ok.status, 0, ok.out); assert.match(ok.out, /얼룩 1곳을 무늬의 다른 곳으로 덮었어요/); assert.doesNotMatch(ok.out, /얼룩이 \d+곳 (남았|있)어요/);
   const a = readPng(join(dir, 'ok', 'floor.tile.png')), b = readPng(join(HERE, 'page/img/floor.png')); assert.deepEqual([a.width, a.height], [1280, 640]); assert.deepEqual(a.data, b.data, 'bash 예제/마을/만들기.sh로 다시 만들어 주세요');
   assert.equal(a.width, scene.floor.cover * scene.tile[0]); assert.equal(floorSpots(World.from(scene, props).grid, scene.map.size, scene.floor.cover).length, 9);
 });

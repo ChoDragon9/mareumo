@@ -90,7 +90,9 @@ export function feetOf(f: FigureLook, W: number, H: number): [number, number] {
 
 /** 몸 상자 body [가로, 세로, 키](칸)에 맞춘 그림을 만들어요. 키는 발 자리에서 가장 높은 점까지예요. 못 만들면 까닭을 돌려줘요 */
 export function makeFigure(img: Pixels, f: FigureLook, body: number[], W: number, H: number, zPx: number): FigureSprite | string {
-  const feet = feetOf(f, W, H), tallPx = feet[1] - f.box[1]; if (!(tallPx >= 2)) return '발 자리가 그림의 가장 높은 점보다 위에 있어서 키를 맞출 수 없어요';
+  const feet = feetOf(f, W, H), tallPx = feet[1] - f.box[1]; if (!(tallPx >= 1)) return '발 자리가 그림의 가장 높은 점보다 위(또는 같은 높이)에 있어서 키를 맞출 수 없어요';
+  // 1px도 안 되는 그림은 그릴 수 없어요 (검수 9)
+  if (!(body[2] * zPx >= 1)) return `키 ${body[2]}칸은 바닥 한 칸 ${W}×${H}px에서 1px도 안 돼요. --footprint의 키를 봐 주세요`;
   const scale = body[2] * zPx / tallPx, { cut, backgroundError } = cutOut(img, f.on, f.color, f.box[2] - f.box[0]), { width: w, height: h } = cut;
   // 기준점은 몸 상자의 앞 꼭짓점이에요. 상자의 바닥 가운데(발 자리)에서 화면으로 ((가로 − 세로) × W ÷ 4, (가로 + 세로) × H ÷ 4)만큼 떨어져 있어요
   const ax = feet[0] + (body[0] - body[1]) * W / 4 / scale, ay = feet[1] + (body[0] + body[1]) * H / 4 / scale;
@@ -98,7 +100,7 @@ export function makeFigure(img: Pixels, f: FigureLook, body: number[], W: number
   if (x1 <= x0) return '배경을 빼니 남은 점이 없어요';
   // 기준점이 정수 픽셀에 오도록 옮겨서 줄여요
   const ox = Math.max(0, Math.ceil((ax - x0) * scale - 1e-6)), oy = Math.max(0, Math.ceil((ay - y0) * scale - 1e-6)), W2 = Math.max(1, ox + Math.max(0, Math.ceil((x1 - ax) * scale - 1e-6))), H2 = Math.max(1, oy + Math.max(0, Math.ceil((y1 - ay) * scale - 1e-6)));
-  if (W2 * H2 > 64_000_000) return '만들 그림이 너무 커요. 키와 바닥 한 칸의 크기를 봐 주세요';
+  if (W2 * H2 > 64_000_000) return `발 자리에서 가장 높은 점까지가 ${Math.round(tallPx)}px뿐이거나 몸 상자가 커서, ${scale.toFixed(1)}배로 키운 ${W2}×${H2}px 그림은 만들 수 없어요. ${f.feetFrom === 'given' ? '--feet, ' : ''}키, 바닥 한 칸의 크기를 봐 주세요`;
   const s = trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: 0, dropped: f.dropped, holes: f.holes, backgroundError, leftover: [], cleared: 0, cells: [body[0], body[1]] }, f.color);
   return { ...s, feet };
 }

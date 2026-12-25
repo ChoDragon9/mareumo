@@ -115,7 +115,11 @@ const CLEAR_SHARE = 0.002, CLEAR_LEAST = 8;
 
 /** 줄이고 나서 완전히 투명해진 가장자리 줄을 자르고, 배경색이 남은 점을 찾아요. 몇 개뿐이면 둘레의 물체 색으로 바꾸고, 둘레에 물체가 없으면 지워요 (검수 P41) */
 export function trim(s: Sprite, color: number[] | null): Sprite {
-  const done = cropEmpty(s), { width: w, height: h, data } = done.image; if (!color || Math.max(...color) - Math.min(...color) < VIVID) return done;
+  let done = cropEmpty(s); if (!color || Math.max(...color) - Math.min(...color) < VIVID) return done;
+  // 거의 투명한 점(64 아래)이 배경색 그대로면 지워요. 둘레의 색을 가져올 것 없이 안 보이게 하면 돼요 (검수 8)
+  let faint = 0; { const d = done.image.data; for (let o = 0; o < d.length; o += 4) if (d[o + 3] > 0 && d[o + 3] < 64 && [0, 1, 2].every(k => Math.abs(d[o + k] - color[k]) <= HOLE_TOLERANCE)) { d.fill(0, o, o + 4); faint++; } }
+  if (faint) { done = cropEmpty(done); done.cleared = faint; }
+  const { width: w, height: h, data } = done.image;
   // 배경색 쪽으로 치우친 정도가 배경색의 절반을 넘는 점
   const mean = (color[0] + color[1] + color[2]) / 3, hue = color.map(v => v - mean), full = hue.reduce((a, v) => a + v * v, 0), like = new Uint8Array(w * h), found: number[] = []; let opaque = 0;
   for (let i = 0; i < w * h; i++) { const o = i * 4; if (data[o + 3] >= 64) { opaque++; if (data[o] * hue[0] + data[o + 1] * hue[1] + data[o + 2] * hue[2] > full * 0.4) { like[i] = 1; found.push(i); } } }
@@ -126,7 +130,7 @@ export function trim(s: Sprite, color: number[] | null): Sprite {
     for (let Y = Math.max(0, y - 2); Y <= Math.min(h - 1, y + 2); Y++) for (let X = Math.max(0, x - 2); X <= Math.min(w - 1, x + 2); X++) { const j = Y * w + X, a = data[j * 4 + 3]; if (like[j] || a < 64) continue; all += a; for (let k = 0; k < 3; k++) c[k] += data[j * 4 + k] * a; }
     if (all) for (let k = 0; k < 3; k++) fixed[i * 4 + k] = Math.round(c[k] / all); else fixed.fill(0, i * 4, i * 4 + 4);
   }
-  data.set(fixed); done.cleared = found.length; return cropEmpty(done);
+  data.set(fixed); done.cleared = faint + found.length; return cropEmpty(done);
 }
 function cropEmpty(s: Sprite): Sprite {
   const { width: w, height: h, data } = s.image; let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }

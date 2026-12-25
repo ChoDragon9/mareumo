@@ -109,3 +109,19 @@ test('P41 틀린 예: 배경색인 점이 많으면 물체가 그 색일 수 있
   const many: [number, number][] = []; for (let y = 5; y < 15; y++) for (let x = 5; x < 15; x++) many.push([x, y]); const s = trim(patch(many), GREEN); assert.equal(s.cleared, 0); assert.equal(s.leftover.length, 100); assert.equal(greens(s), 100);
   const white = trim(patch([[3, 3]]), [255, 255, 255]); assert.equal(white.cleared, 0); assert.equal(greens(white), 1);
 });
+
+test('P35 검수6 줄일 배율은 반투명한 가장자리를 뺀 그림에서 재요: 번진 그림에서도 칸 수가 참값이에요', () => {
+  // 참값과의 차이 0.005칸은 이 시험 그림에서 본 값(0.002칸, 반투명을 안 빼면 0.01칸)을 가르는 값이고 툴의 합격선이 아니에요
+  for (const [faces, foot] of [[houseFaces(2, 3, 1.3), [2, 3, 2.3]], [boxFaces(0, 0, 0, 1, 3, 1.5), [1, 3, 1.5]]] as const) {
+    const img = soft(faces, 220, 8), W = 64, r = lookAt(img, W, W / 2), m = spriteOne(img, r, [...foot], W, W / 2, zOf(W));
+    m.sprite!.cells.forEach((c, k) => assert.ok(Math.abs(c - foot[k]) < 0.005, `${foot}: ${m.sprite!.cells}`));
+  }
+});
+
+test('P41 검수8 배경색 그대로인 옅은 점은 지우고, 물체색인 옅은 점은 둬요', () => {
+  const w = 20, data = new Uint8Array(w * w * 4), put = (x: number, y: number, c: number[]) => data.set(c, (y * w + x) * 4);
+  for (let y = 5; y < 15; y++) for (let x = 5; x < 15; x++) put(x, y, [180, 90, 60, 255]);
+  put(1, 10, [0, 250, 10, 40]); put(18, 10, [180, 90, 60, 40]);
+  const made: Sprite = { image: { width: w, height: w, data }, anchor: [10, 14], scale: 1, uneven: 0, dropped: [], holes: { spots: [], emptied: false }, backgroundError: 0, leftover: [], cleared: 0, cells: [1, 1] };
+  const out = trim(made, [0, 250, 10]); assert.equal(out.cleared, 1); assert.equal(out.image.width, 14, '왼쪽의 배경색 점이 빠지면 폭이 5부터 18까지예요'); assert.deepEqual(out.anchor, [5, 9]);
+});

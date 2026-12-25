@@ -45,6 +45,10 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions)
   const sprites = new Map<string, SpriteMade>();
   if (o.sprite && foot) { refuseSource(o.sprite, files, named, '--sprite'); for (const [i, { file, image, r }] of results.entries()) { const f = fixes.get(file), use = f?.saved ? readPng(f.saved) : image, m = spriteOne(use, f?.saved ? lookAt(use, W, H, 'object', zPx) : r, foot, W, H, zPx, o.holes as 'empty' | 'keep' | undefined); if (m.sprite) { m.saved = join(o.sprite, `${named[i]}.png`); writePng(m.saved, m.sprite.image); written.push(m.saved); if (m.check && results[i].r.verdict === '합격') { results[i].r.verdict = '확인 필요'; results[i].r.reason = m.check; } } sprites.set(file, m); } }
 
+  // 머리글의 판정을 정하기 전에 저장해요. 물체 정보의 상자가 새 그림과 다르면 확인 필요예요 (검수 2)
+  const said = o.save ? saveProps(o.save, results.map(({ file, r }, i) => { const f = fixes.get(file), name = named[i], m = sprites.get(file); if (m?.saved) return { name, file: m.saved, r: m.again!, size: [foot![0], foot![1], m.height!.saved], fresh: true }; return f?.saved ? { name, file: f.saved, r: lookAt(readPng(f.saved), W, H, (o.kind as 'object' | 'floor') ?? 'object', zPx), fresh: true } : { name, file, r }; }), zPx) : null;
+  for (const [i, { r }] of results.entries()) { const d = said?.differ.get(named[i]); if (d && r.verdict === '합격') { r.verdict = '확인 필요'; r.reason = d; } }
+
   const order: Verdict[] = ['불합격', '판정 못 함', '확인 필요', '합격'], verdict = order.find(v => results.some(x => x.r.verdict === v))!, text: string[] = [], one = results.length === 1;
   if (one) text.push(`${verdict}: ${results[0].r.reason}`);
   else text.push(`${verdict}: 그림 ${results.length}장 가운데 ${order.map(v => [v, results.filter(x => x.r.verdict === v).length] as const).filter(([, n]) => n).map(([v, n]) => `${v} ${n}장`).join(', ')}이에요.`);
@@ -64,7 +68,7 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions)
     const m = sprites.get(file); if (m) lines.push(...(m.saved ? [`게임용 그림: ${m.saved} (${m.sprite!.image.width}×${m.sprite!.image.height}px, 원본의 ${m.sprite!.scale.toFixed(3)}배), 기준점(anchor) [${m.sprite!.anchor.join(', ')}]`, ...m.notes] : [`게임용 그림을 만들지 않았어요: ${m.why}`]));
     if (one) text.push(...lines.map(l => `- ${l}`)); else text.push('', `${i + 1}. ${named[i] === basename(file).replace(/\.png$/i, '') ? basename(file) : `${file} (저장할 때 이름은 ${named[i]})`}: ${r.verdict}. ${r.reason}`, ...list(lines, l => `   - ${l}`));
   }
-  if (o.save) { const said = saveProps(o.save, results.map(({ file, r }, i) => { const f = fixes.get(file), name = named[i], m = sprites.get(file); if (m?.saved) return { name, file: m.saved, r: m.again!, size: [foot![0], foot![1], m.height!.saved] }; return f?.saved ? { name, file: f.saved, r: lookAt(readPng(f.saved), W, H, (o.kind as 'object' | 'floor') ?? 'object', zPx) } : { name, file, r }; }), zPx); text.push('', ...said.lines); if (said.wrote) written.push(o.save); }
+  if (said) { text.push('', ...said.lines); if (said.wrote) written.push(o.save!); }
   const ask = results.some(x => x.r.verdict === '불합격') ? requestText(theta, pitch, W, H) : null;
   if (ask) text.push('', '다시 그려 달라고 할 때 붙일 글', ask);
   text.push('', `알림: 바닥 한 칸을 ${W}×${H}px로 보고 쟀어요${assumed ? ' (적지 않으셔서 기본값이에요. 다르면 --tile 128x64처럼 적어 주세요)' : ''}. 맞는 바닥선은 ${theta.toFixed(2)}도, 내려다보는 각도는 ${pitch.toFixed(2)}도예요.`);
@@ -83,16 +87,27 @@ const heightText = (r: LookResult, zPx: number): string => {
 };
 
 /** 잰 값을 물체 정보 파일(props)로 저장해요. 이미 있는 이름은 덮어쓰지 않아요. */
-function saveProps(path: string, items: { name: string; file: string; r: LookResult; size?: (number | null)[] }[], zPx: number): { lines: string[]; wrote: boolean } {
+function saveProps(path: string, items: { name: string; file: string; r: LookResult; size?: (number | null)[]; /** 이번에 다시 쓴 그림 */ fresh?: boolean }[], zPx: number): { lines: string[]; wrote: boolean; differ: Map<string, string> } {
   let old: any = { props: {} };
   if (existsSync(path)) { try { old = JSON.parse(readFileSync(path, 'utf8')); } catch (e: any) { throw new InputError([`${path}이 올바른 JSON이 아니라서 더하지 못했어요: ${e.message}`]); } if (!old?.props || typeof old.props !== 'object' || Array.isArray(old.props)) throw new InputError([`${path}에 props 항목이 없어요. 물체 정보 파일이 맞는지 봐 주세요`]); }
-  const added: string[] = [], skipped: string[] = [], n2 = (v: number) => +v.toFixed(2); let blank = false;
-  for (const { name, file, r, size } of items) {
-    if (!r.anchor || !r.cells || r.verdict === '불합격') { skipped.push(`${name}(${r.verdict})`); continue; } if (Object.hasOwn(old.props, name)) { skipped.push(`${name}(이미 있는 이름)`); continue; }
-    old.props[name] = { file: relative(dirname(resolve(path)), resolve(file)), anchor: r.anchor.map(v => +v.toFixed(1)), boxes: [{ from: [0, 0, 0], size: size ?? [n2(r.cells[0]), n2(r.cells[1]), r.height ? n2(r.height / zPx) : null] }] }; if (old.props[name].boxes[0].size[2] === null) blank = true; added.push(name);
+  const added: string[] = [], skipped: string[] = [], moved: string[] = [], differ = new Map<string, string>(), n2 = (v: number) => +v.toFixed(2); let blank = false;
+  for (const { name, file, r, size, fresh } of items) {
+    if (!r.anchor || !r.cells || r.verdict === '불합격') { skipped.push(`${name}(${r.verdict})`); continue; }
+    const anchor = r.anchor.map(v => +v.toFixed(1)), box = size ?? [n2(r.cells[0]), n2(r.cells[1]), r.height ? n2(r.height / zPx) : null];
+    if (Object.hasOwn(old.props, name)) {
+      // 방금 다시 쓴 파일을 가리키는 항목이면 기준점을 새 그림의 값으로 고쳐요. 안 그러면 PNG와 물체 정보가 말없이 어긋나요 (검수 2)
+      const was = old.props[name]; if (!fresh || typeof was?.file !== 'string' || real(resolve(dirname(resolve(path)), was.file)) !== real(file)) { skipped.push(`${name}(이미 있는 이름)`); continue; }
+      if (JSON.stringify(was.anchor) !== JSON.stringify(anchor)) { moved.push(`${name}의 기준점을 [${Array.isArray(was.anchor) ? was.anchor.join(', ') : '없음'}] → [${anchor.join(', ')}]로 고쳤어요`); was.anchor = anchor; }
+      // 상자는 손으로 고쳤을 수 있어서 덮어쓰지 않아요. 이번 그림의 상자와 다르면 알려요. 이번에 재지 못한 높이(null)는 견주지 않아요
+      const b = was.boxes, same = Array.isArray(b) && b.length === 1 && JSON.stringify(b[0]?.from) === '[0,0,0]' && box.every((v, i) => v === null || v === b[0]?.size?.[i]);
+      if (!same) differ.set(name, `${path}의 "${name}" 상자(${JSON.stringify(b)})가 이번에 만든 그림의 상자 [${box.join(', ')}]칸과 달라요. 상자는 손대지 않았어요. 맞는 값으로 고치거나 그 항목을 지우고 다시 돌려 주세요`);
+      continue;
+    }
+    old.props[name] = { file: relative(dirname(resolve(path)), resolve(file)), anchor, boxes: [{ from: [0, 0, 0], size: box }] }; if (box[2] === null) blank = true; added.push(name);
   }
-  if (added.length) { mkdirSync(dirname(resolve(path)), { recursive: true }); writeFileSync(path, JSON.stringify(old, null, 2)); }
-  return { wrote: added.length > 0, lines: [added.length ? `물체 정보를 ${path}에 저장했어요: ${added.join(', ')}. 장면에서 "prop": "${added[0]}"처럼 불러 쓰면 돼요${blank ? '. 높이가 null인 것은 재지 못한 것이라 직접 적어야 해요' : ''}` : '저장할 물체 정보가 없어요', ...(skipped.length ? [`저장하지 않은 것: ${skipped.join(', ')}`] : [])] };
+  const wrote = added.length > 0 || moved.length > 0; if (wrote) { mkdirSync(dirname(resolve(path)), { recursive: true }); writeFileSync(path, JSON.stringify(old, null, 2)); }
+  const said = [...(added.length ? [`물체 정보를 ${path}에 저장했어요: ${added.join(', ')}. 장면에서 "prop": "${added[0]}"처럼 불러 쓰면 돼요${blank ? '. 높이가 null인 것은 재지 못한 것이라 직접 적어야 해요' : ''}`] : []), ...moved.map(m => `${path}: ${m}. 그림을 다시 만들었기 때문이에요`), ...differ.values()];
+  return { wrote, differ, lines: [...(said.length ? said : ['저장할 물체 정보가 없어요']), ...(skipped.length ? [`저장하지 않은 것: ${skipped.join(', ')}`] : [])] };
 }
 
 interface SpriteMade { sprite: Sprite | null; why?: string; check?: string; notes: string[]; saved?: string; again?: LookResult; /** 높이(칸): 준 값, 줄인 그림에서 두 방법으로 잰 값, props에 저장할 값 */ height?: { given: number | null; side: number | null; top: number | null; saved: number | null } }
@@ -178,8 +193,12 @@ function figureCommand(images: { file: string; image: Image }[], files: string[]
     const f = lookFigure(image, { feet, holes: o.holes as 'empty' | 'keep' | undefined }), lines: string[] = [];
     if (typeof f === 'string') return { file, image, f: null, verdict: '판정 못 함' as Verdict, reason: f, lines, made: null as FigureSprite | null, saved: null as string | null };
     const at = feetOf(f, W, H), how = { given: '직접 적어 주신 값', two: '두 발의 가운데로 어림한 값', one: '밑동의 가운데로 어림한 값' }[f.feetFrom]; let verdict: Verdict = '합격', reason = '배경을 가르고, 적어 주신 발 자리를 썼어요. 세워 두는 그림이라 바닥선 각도는 재지 않았어요';
-    if (f.feetFrom !== 'given') { verdict = '확인 필요'; reason = `발이 바닥에 닿은 자리를 어림으로 잡았어요. ${out ? 'look.png에서 흰 십자가' : '--out 폴더를 적으면 나오는 그림에서 흰 십자가'} 발이 닿은 곳의 한가운데에 있으면 --feet ${Math.round(at[0])},${Math.round(at[1])}을 붙여 다시 돌려 주세요. 아니면 맞는 자리를 적어 주세요`; }
+    if (f.feetFrom !== 'given') { verdict = '확인 필요'; reason = `발이 바닥에 닿은 자리를 어림으로 잡았어요. ${out ? `${named[i]}.look.png에서 흰 십자가` : '--out 폴더를 적으면 나오는 그림에서 흰 십자가'} 발이 닿은 곳의 한가운데에 있으면 --feet ${Math.round(at[0])},${Math.round(at[1])}을 붙여 다시 돌려 주세요. 아니면 맞는 자리를 적어 주세요`; }
     if (f.touches.length) { verdict = '확인 필요'; reason = `그림이 ${f.touches.join(', ')} 끝에 닿아 있어요. 잘린 그림인지 봐 주세요${f.feetFrom === 'given' ? '' : '. 발 자리도 어림으로 잡았어요'}`; }
+    // 적어 준 발 자리가 그림이 있는 네모 밖이거나 가장 높은 점보다 위면 --sprite가 없어도 확인 필요예요 (검수 3). 네모 안에서 틀린 값은 이 검사로 못 잡아요
+    const [left, top, right, bottom] = f.box; if (f.feetFrom === 'given' && (at[0] < left || at[0] > right || at[1] > bottom || at[1] - top < 1)) { verdict = '확인 필요'; reason = `적어 주신 발 자리 [${n1(at[0])}, ${n1(at[1])}]가 그림이 있는 곳(가로 ${left}~${right}, 세로 ${top}~${bottom})의 밖이거나 가장 높은 점보다 위예요. 떠 있는 것이 아니라면 --feet를 다시 봐 주세요`; }
+    // 한 그림에 둘을 그렸거나 함께 그려야 할 것이 떨어져 있으면, 여기서 빠진 것을 보고 알 수 있어요 (검수 9)
+    if (f.dropped.length) { const kept = f.on.reduce((a, v) => a + v, 0); lines.push(`떨어져 있는 조각 ${f.dropped.length}개를 뺐어요: ${f.dropped.slice(0, 3).map(d => `(${d.at[0]}, ${d.at[1]})의 ${d.at[2]}×${d.at[3]}px`).join(', ')}${f.dropped.length > 3 ? ' 등' : ''}. 가장 큰 조각은 남긴 그림의 ${Math.round(f.dropped[0].pixels / Math.max(1, kept) * 100)}% 크기예요`); }
     lines.push(`발 자리: [${n1(at[0])}, ${n1(at[1])}] (원본 픽셀, ${how}). 가장 높은 점까지 ${Math.round(at[1] - f.box[1])}px이에요`);
     if (f.background === 'removed') lines.push('알림: 한 가지 색 배경을 빼고 쟀어요. 원본 파일은 그대로예요');
     let made: FigureSprite | null = null, saved: string | null = null;
@@ -189,16 +208,17 @@ function figureCommand(images: { file: string; image: Image }[], files: string[]
       else {
         made = m; saved = join(o.sprite, `${named[i]}.png`); writePng(saved, m.image as Image); written.push(saved);
         lines.push(`게임용 그림: ${saved} (${m.image.width}×${m.image.height}px, 원본의 ${m.scale.toFixed(3)}배), 기준점(anchor) [${m.anchor.join(', ')}]`, `키 ${body[2]}칸에 맞춰 줄였어요. 몸 상자 ${body[0]}×${body[1]}칸의 바닥 가운데가 발 자리예요. 기준점은 그 상자의 앞 꼭짓점이라 발보다 아래에 있어요`);
-        if (m.dropped.length) lines.push(`떨어져 있는 조각 ${m.dropped.length}개를 뺐어요: ${m.dropped.slice(0, 3).map(d => `(${d.at[0]}, ${d.at[1]})의 ${d.at[2]}×${d.at[3]}px`).join(', ')}${m.dropped.length > 3 ? ' 등' : ''}`);
         lines.push(...cleanupNotes(m)); if (m.scale > 1) lines.push(`알림: 원본이 작아서 ${m.scale.toFixed(2)}배로 키웠어요. 흐려 보일 수 있어요`);
       }
     } else if (f.dropped.length) lines.push(`떨어져 있는 조각이 ${f.dropped.length}개 있어요. 게임용 그림을 만들 때 빼요`);
     return { file, image, f, verdict, reason, lines, made, saved };
   });
+  const said = o.save ? saveProps(o.save, results.flatMap((x, i) => (x.made && x.saved ? [{ name: named[i], file: x.saved, r: { verdict: '합격', reason: '', theta, background: x.f!.background, touches: [], anchor: x.made.anchor, cells: [body![0], body![1]] } as LookResult, size: body!, fresh: true }] : [])), zPx) : null;
+  for (const [i, x] of results.entries()) { const d = said?.differ.get(named[i]); if (d && x.verdict === '합격') { x.verdict = '확인 필요'; x.reason = d; } }
   const order: Verdict[] = ['불합격', '판정 못 함', '확인 필요', '합격'], verdict = order.find(v => results.some(x => x.verdict === v))!, text: string[] = [], one = results.length === 1;
   if (one) text.push(`${verdict}: ${results[0].reason}`, ...results[0].lines.map(l => `- ${l}`));
   else { text.push(`${verdict}: 그림 ${results.length}장 가운데 ${order.map(v => [v, results.filter(x => x.verdict === v).length] as const).filter(([, n]) => n).map(([v, n]) => `${v} ${n}장`).join(', ')}이에요.`); results.forEach((x, i) => text.push('', `${i + 1}. ${basename(x.file)}: ${x.verdict}. ${x.reason}`, ...list(x.lines, l => `   - ${l}`))); }
-  if (o.save) { const said = saveProps(o.save, results.flatMap((x, i) => (x.made && x.saved ? [{ name: named[i], file: x.saved, r: { verdict: '합격', reason: '', theta, background: x.f!.background, touches: [], anchor: x.made.anchor, cells: [body![0], body![1]] } as LookResult, size: body! }] : [])), zPx); text.push('', ...said.lines); if (said.wrote) written.push(o.save); }
+  if (said) { text.push('', ...said.lines); if (said.wrote) written.push(o.save!); }
   if (!o.sprite) text.push('', '알림: 게임용 그림은 --sprite 폴더 --footprint 0.5x0.5x1.25처럼 몸 상자의 가로x세로x키(칸)를 적으면 만들어요');
   text.push('', `알림: 세워 두는 그림으로 봐서 바닥선 각도는 재지 않았어요. 바닥 한 칸은 ${W}×${H}px로 봤어요${assumed ? ' (적지 않으셔서 기본값이에요. 다르면 --tile 128x64처럼 적어 주세요)' : ''}.`);
   if (out) {

@@ -10,6 +10,8 @@ import { InputError } from '../io/scene.ts';
 import type { Outcome } from '../report.ts';
 
 const BACK = [0, 200, 80], LONG_SIDE = 1024;
+/** 밑그림 한 변의 한도(px). 메모리를 다 쓰지 않으려는 것이지 판정 기준이 아니에요 (임시) */
+const MOST_SIDE = 4096;
 /** 문 높이 ÷ 사람 키. 집의 나가는 문은 열린 높이가 78인치 이상이어야 하고(미국 주택 건축 기준 IRC R311.2), 어른 남자의 평균 키는 68.9인치예요(미국 질병통제예방센터 CDC, 2021~2023년 조사). 78 ÷ 68.9 = 1.13. 요청 글에만 쓰고 판정에는 쓰지 않아요 */
 export const DOOR_PER_PERSON = 78 / 68.9;
 const PERSON = [70, 110, 235];
@@ -24,7 +26,12 @@ export function guideCommand(out: string | null, o: { footprint?: string; tile?:
   if (bad.length || !size || !tile || !out) throw new InputError(bad);
 
   const [w, d, h] = size, [W, H] = tile, zPx = naturalZPx('diamond', W, H), box = [{ lo: [0, 0, 0] as [number, number, number], hi: [w, d, h] as [number, number, number] }];
-  const wide = (w + d) * W / 2, tall = (w + d) * H / 2 + h * zPx, scale = Math.max(1, Math.floor(LONG_SIDE * 0.8 / Math.max(wide, tall))), g: Grid = { view: 'diamond', W: W * scale, H: H * scale, zPx: zPx * scale };
+  const wide = (w + d) * W / 2, tall = (w + d) * H / 2 + h * zPx;
+  // 키 막대까지 넣은 크기도 봐요. 상자에 맞춘 배율로는 막대가 긴 변(1024px)을 넘을 때만 배율을 낮춰요 (검수 11)
+  const wideAll = walker ? Math.max(w * W / 2, (w + 0.76) * W / 2) + d * W / 2 : wide, tallAll = walker ? Math.max((w + d) * H / 2, (w + 0.92) * H / 2) + Math.max(h * zPx, walker[2] * zPx - (w + 0.6) * H / 2) : tall;
+  const boxScale = Math.max(1, Math.floor(LONG_SIDE * 0.8 / Math.max(wide, tall))), scale = Math.max(1, Math.min(boxScale, Math.floor(LONG_SIDE / Math.max(wideAll, tallAll))));
+  if (Math.max(wideAll, tallAll) * scale > MOST_SIDE) throw new InputError([`밑그림이 ${Math.round(wideAll * scale)}×${Math.round(tallAll * scale)}px이라 너무 커요. --footprint, --walker의 키, --tile을 봐 주세요`]);
+  const g: Grid = { view: 'diamond', W: W * scale, H: H * scale, zPx: zPx * scale };
   // 사람의 키를 알려 주는 막대: 상자의 오른쪽에, 화면에서 상자와 떨어지게 세워요. 문과 창의 크기를 맞추는 데 쓰라고 그려요 (검수 P43)
   const post = walker ? [{ lo: [w + 0.6, 0, 0] as [number, number, number], hi: [w + 0.76, 0.16, walker[2]] as [number, number, number] }] : null, P = post ? drawBoxes(g, post, PERSON as [number, number, number]) : null;
   const B = drawBoxes(g, box, [255, 255, 255]), x0 = Math.min(B.x, P?.x ?? B.x), y0 = Math.min(B.y, P?.y ?? B.y), L = { ...B, x: x0, y: y0, w: Math.max(B.x + B.w, P ? P.x + P.w : 0) - x0, h: Math.max(B.y + B.h, P ? P.y + P.h : 0) - y0, rgba: new Uint8Array(0) };

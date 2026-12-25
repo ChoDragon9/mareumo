@@ -83,14 +83,16 @@ test('P37 틀린 예: 이미 이어지는 무늬와 얼룩 없는 무늬는 손�
   const ok = grass(5, true); assert.ok(squareSeams(ok).every(s => !s.stands)); assert.deepEqual(findSpots(ok), []);
   const dir = mkdtempSync(join(tmpdir(), 'mend-')), file = join(dir, '풀.png'); writePng(file, ok);
   const a = floorCommand(file, join(dir, 'a'), { from: 'square', tile: '64x32' }), b = floorCommand(file, join(dir, 'b'), { from: 'square', tile: '64x32', mend: '' }); assert.equal(a.verdict, '합격'); assert.equal(b.verdict, '합격');
-  assert.ok(!b.files.some(f => f.endsWith('.mended.png'))); assert.match(b.text.join('\n'), /손볼 얼룩이나 이음새가 없어서/); assert.deepEqual(readPng(join(dir, 'b', '풀.tile.png')).data, readPng(join(dir, 'a', '풀.tile.png')).data);
+  assert.ok(!b.files.some(f => f.endsWith('.mended.png'))); assert.match(b.text.join('\n'), /이을 이음새가 없어서/); assert.deepEqual(readPng(join(dir, 'b', '풀.tile.png')).data, readPng(join(dir, 'a', '풀.tile.png')).data);
 });
-test('P37 무늬 속의 표시를 찾고, --mend가 덮어요. 안 덮으면 확인 필요예요', () => {
+test('P37 무늬 속의 표시를 찾아 알리고, --patch가 덮어요. 기준이 임시라 판정은 안 바꿔요', () => {
   const clean = grass(7, false, 512), marked = star(clean, 450, 452, 20), spots = findSpots(marked); assert.deepEqual(findSpots(clean), []); assert.equal(spots.length, 1); const [x, y, w, h] = spots[0].at; assert.ok(x <= 450 && x + w >= 450 && y <= 452 && y + h >= 452 && w < 80 && h < 80, `${spots[0].at}`); assert.ok(spots[0].z > 5);
   assert.deepEqual(findSpots(patchSpots(marked, spots)), []);
   const dir = mkdtempSync(join(tmpdir(), 'spot-')), file = join(dir, '풀.png'); writePng(file, marked);
-  const a = floorCommand(file, join(dir, 'a'), { from: 'square', tile: '64x32' }); assert.equal(a.verdict, '확인 필요'); assert.match(a.text.join('\n'), /둘레와 다른 얼룩이 1곳 있어요/); assert.match(a.text.join('\n'), /--mend/);
-  const b = floorCommand(file, join(dir, 'b'), { from: 'square', tile: '64x32', mend: '' }); assert.equal(b.verdict, '합격', b.text.join('\n')); assert.ok(b.files.includes(join(dir, 'b', '풀.mended.png'))); assert.match(b.text.join('\n'), /얼룩 1곳을 무늬의 다른 곳으로 덮었어요/); assert.match(b.text.join('\n'), /양 끝을 섞어 이었어요/);
+  const a = floorCommand(file, join(dir, 'a'), { from: 'square', tile: '64x32' }); assert.equal(a.verdict, '확인 필요', '이 무늬는 양 끝이 안 이어져요'); assert.match(a.text.join('\n'), /둘레와 다른 얼룩이 1곳 있어요/); assert.match(a.text.join('\n'), /--patch/);
+  const wrapped = join(dir, '이어짐.png'); writePng(wrapped, star(grass(7, true, 512), 450, 452, 20)); const even = floorCommand(wrapped, join(dir, 'w'), { from: 'square', tile: '64x32' }); assert.equal(even.verdict, '합격', even.text.join('\n')); assert.match(even.text.join('\n'), /얼룩이 1곳 있어요/);
+  const only = floorCommand(file, join(dir, 'm'), { from: 'square', tile: '64x32', mend: '' }); assert.equal(only.verdict, '합격'); assert.doesNotMatch(only.text.join('\n'), /덮었어요/);
+  const b = floorCommand(file, join(dir, 'b'), { from: 'square', tile: '64x32', mend: '', patch: '' }); assert.equal(b.verdict, '합격', b.text.join('\n')); assert.ok(b.files.includes(join(dir, 'b', '풀.mended.png'))); assert.match(b.text.join('\n'), /얼룩 1곳을 무늬의 다른 곳으로 덮었어요/); assert.match(b.text.join('\n'), /양 끝을 섞어 이었어요/);
   const mended = readPng(join(dir, 'b', '풀.mended.png')); assert.deepEqual(findSpots(mended), []); assert.ok(squareSeams(mended).every(s => !s.stands)); assert.deepEqual(readPng(file).data, marked.data, '받은 무늬는 그대로예요');
   assert.equal((b.json as any).mended.spots.length, 1);
 });

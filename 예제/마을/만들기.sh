@@ -18,8 +18,8 @@ $M look 받은-그림/crate.png --tile $T --sprite page/img --footprint 1x1x1   
 # --feet는 먼저 --feet 없이 돌려서(종료 코드 2) 검사/hero/hero.look.png의 흰 십자가 두 발 사이에 있는 것을 눈으로 보고 적은 값이에요
 $M look 받은-그림/hero.png --kind figure --tile $T --sprite page/img --footprint 0.5x0.5x1.25 --feet 518,911 --save page/props.json --out 검사/hero > /dev/null; show "캐릭터" $? "0이어야 해요"
 
-# 바닥: 받은 네모 무늬는 양 끝이 안 이어지고 구석에 표시가 있어요. --mend로 손보고, 무늬 한 장이 5×5칸을 덮는 큰 타일로 만들어요
-$M floor 받은-그림/floor.png --from square --tile $T --cover 5 --mend --out 검사/floor > /dev/null; show "바닥" $? "0이어야 해요"
+# 바닥: 받은 네모 무늬는 양 끝이 안 이어지고 구석에 표시가 있어요. --patch로 표시를 덮고 --mend로 양 끝을 잇고, 무늬 한 장이 5×5칸을 덮는 큰 타일로 만들어요
+$M floor 받은-그림/floor.png --from square --tile $T --cover 5 --mend --patch --out 검사/floor > /dev/null; show "바닥" $? "0이어야 해요"
 cp 검사/floor/floor.tile.png page/img/floor.png
 
 # 게임 모듈. 내용은 그대로고, 웹에서 스크립트로 읽히게 이름만 .js로 바꿔요

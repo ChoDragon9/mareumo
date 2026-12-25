@@ -367,6 +367,15 @@ const groundCircle = (g                                , r        )             
 /** 숫자가 아닌 값이 들어오면 물체가 말없이 사라지기 전에 바로 알려요 (라13) */
 function numbers(id        , what        , v                               , count = v?.length ?? 0)       { const a = v ? Array.from(v) : []; if (a.length !== count || !a.every(n => Number.isFinite(n))) throw new Error(`"${id}"의 ${what}이(가) 올바른 숫자가 아니에요 (지금 ${v ? `[${a.join(', ')}]` : '없음'})`); }
 
+/** 틀린 투명도는 조용히 상자로 재거나 안 보이는 것으로 치게 돼서, 넣을 때 알려요 (검수 10) */
+function checkAlpha(what        , im                                                                    )       {
+  if (!im) throw new Error(`${what}의 투명도가 비어 있어요. 안 쓰려면 항목을 빼 주세요`);
+  if (!(Number.isInteger(im.width) && Number.isInteger(im.height) && im.width > 0 && im.height > 0)) throw new Error(`${what}의 투명도는 width와 height가 1 이상의 정수여야 해요 (지금 ${im.width}×${im.height})`);
+  if (im.alpha?.length !== im.width * im.height) throw new Error(`${what}의 투명도는 가로 × 세로(${im.width}×${im.height})개의 값이어야 해요 (지금 ${im.alpha?.length ?? '없음'}개)`);
+  if (im.alpha instanceof Uint8Array || im.alpha instanceof Uint8ClampedArray) return;
+  for (let i = 0; i < im.alpha.length; i++) { const a = im.alpha[i]; if (!(Number.isInteger(a) && a >= 0 && a <= 255)) throw new Error(`${what}의 투명도는 0부터 255까지의 정수여야 해요 (지금 ${a}). 0~1로 적은 값이면 255를 곱해 주세요`); }
+}
+
 class World {
            grid      ;
   limit                                   ;
@@ -380,21 +389,26 @@ class World {
   }
 
   /** 검사한 장면 파일(JSON)과 물체 정보 파일을 그대로 읽어 세계를 만들어요 (라15). map의 size가 있으면 지도 끝도 막아요 */
-  static from(scene           , props                                        , options                         = {})        {
-    const images = options.images ?? {}, inside = typeof scene.props === 'object' ? scene.props : undefined, given = props && 'props' in props && !Array.isArray((props            ).props?.boxes) ? (props                       ).props : (props                        ), list           = { ...inside, ...given };
+  static from(scene           , props                                        , options                                = {})        {
+    const images = options?.images ?? {}, used = new Set        (), missing = new Set        (), inside = typeof scene.props === 'object' ? scene.props : undefined, given = props && 'props' in props && !Array.isArray((props            ).props?.boxes) ? (props                       ).props : (props                        ), list           = { ...inside, ...given };
     if (typeof scene.props === 'string' && !given) throw new Error(`장면이 물체 정보 파일 "${scene.props}"을(를) 불러요. 그 파일의 내용을 두 번째로 넣어 주세요: World.from(장면, 물체정보)`);
     const w = new World({ view: scene.view, tile: scene.tile, zPx: scene.zPx, ...(scene.map ? { limit: [0, 0, scene.map.size[0], scene.map.size[1]] } : {}) });
     for (const o of scene.objects) {
       const p = o.prop === undefined ? undefined : Object.hasOwn(list, o.prop) ? list[o.prop] : null; if (p === null) throw new Error(`물체 "${o.id}"이(가) 부르는 prop "${o.prop}"이(가) 물체 정보에 없어요`); if (w.#all.has(o.id)) throw new Error(`id "${o.id}"이(가) 겹쳐요`);
-      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor, im = file !== undefined && Object.hasOwn(images, file) ? images[file] : undefined;
-      if (im && !anchor) throw new Error(`물체 "${o.id}"의 그림 "${file}"에 anchor가 없어서 투명도를 놓을 자리를 알 수 없어요`); if (im && !(im.width > 0 && im.height > 0 && im.alpha?.length === im.width * im.height)) throw new Error(`그림 "${file}"의 투명도는 가로 × 세로(${im.width}×${im.height})개의 값이어야 해요 (지금 ${im.alpha?.length ?? '없음'}개)`);
+      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor, has = file !== undefined && Object.hasOwn(images, file), im = has ? images[file] : undefined;
+      if (file !== undefined) (has ? used : missing).add(file); if (has) checkAlpha(`그림 "${file}"`, im );
+      if (im && !anchor) throw new Error(`물체 "${o.id}"의 그림 "${file}"에 anchor가 없어서 투명도를 놓을 자리를 알 수 없어요`);
       w.put({ id: o.id, at: o.at, boxes: (o.boxes ?? p?.boxes) , ...(solid === undefined ? {} : { solid }), ...(file === undefined ? {} : { file }), ...(anchor === undefined ? {} : { anchor }), ...(im ? { image: { width: im.width, height: im.height, alpha: im.alpha, anchor: anchor  } } : {}) });
     }
+    // 폴더를 빼거나 잘못 적으면 그 물체는 말없이 상자로 재요. 파일 이름이 같은데 적은 글이 다르면 알려요. 그 밖의 안 쓰는 그림은 그냥 둬요 (검수 10)
+    const tail = (path        ) => path.split(/[\\/]/).pop() .toLowerCase();
+    for (const name of Object.keys(images)) if (!used.has(name)) { const near = [...missing].find(file => tail(file) === tail(name)); if (near !== undefined) throw new Error(`images의 이름 "${name}"은(는) 물체가 부르는 "${near}"과(와) 달라요. 이름은 물체 정보의 file과 똑같이 적어 주세요`); }
     return w;
   }
 
-  /** 물체를 넣거나, 같은 id가 있으면 바꿔요 */
+  /** 물체를 넣거나, 같은 id가 있으면 바꿔요. 투명도 배열을 넣은 뒤에 그 자리에서 고쳤으면 다시 put 해야 반영돼요 */
   put(o             )       {
+    if (o.image !== undefined) { checkAlpha(`물체 "${o.id}"`, o.image); numbers(o.id, 'image.anchor', o.image.anchor, 2); }
     if (!o.boxes?.length) throw new Error(`물체 "${o.id}"에 boxes가 없어요`); numbers(o.id, 'at', o.at, 3); o.boxes.forEach((b, i) => { numbers(o.id, `boxes[${i}].from`, b.from, 3); numbers(o.id, `boxes[${i}].size`, b.size, 3); if (!(b.size[0] > 0 && b.size[1] > 0 && b.size[2] >= 0)) throw new Error(`물체 "${o.id}"의 boxes[${i}].size는 가로와 세로가 0보다 크고 높이가 0 이상이어야 해요 (지금 ${b.size})`); });
     this.remove(o.id);
     const e        = { o: { ...o, at: [...o.at] }, boxes: [], around: { lo: [0, 0, 0], hi: [0, 0, 0] }, screen: [0, 0, 0, 0], key: 0, front: new Set(), back: new Set(), dirty: true };
