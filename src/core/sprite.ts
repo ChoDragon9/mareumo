@@ -1,0 +1,84 @@
+// 받은 그림을 게임에 넣을 그림으로 만들어요 (기준표 다10): 배경 빼기, 떨어진 조각 빼기, 칸에 맞게 줄이기, 여백 자르기
+import { cleanMask, lookAt, type LookResult } from './look.ts';
+import type { Pixels } from './outline.ts';
+
+export interface Dropped { /** [왼쪽, 위, 폭, 높이] 원본 그림의 픽셀 */ at: [number, number, number, number]; pixels: number }
+export interface Sprite {
+  image: Pixels; anchor: [number, number];
+  /** 원본에서 몇 배가 됐는지. 1보다 크면 키운 거예요 */
+  scale: number;
+  /** 가로 칸과 세로 칸으로 따로 잰 배율의 차이 (0.05면 5%) */
+  uneven: number;
+  dropped: Dropped[];
+  /** 배경을 뺀 그림을 같은 배경색 위에 다시 얹었을 때 가장자리가 원본과 다른 정도 (0~255, 채널 평균) */
+  backgroundError: number | null;
+}
+
+/** 바닥 크기 footprint(칸)에 맞춘 그림을 만들어요. r은 이 그림을 잰 결과(기준점과 칸 수가 있어야 해요) */
+export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: number, H: number): Sprite {
+  const { width: w, height: h, data } = img; let [ax, ay] = r.anchor!, armL = r.cells![0] * W / 2, armR = r.cells![1] * W / 2; const fit = () => (footprint[0] + footprint[1]) * W / 2 / (armL + armR); let scale = fit();
+  const { mask, color } = cleanMask(img), on = mask.on;
+
+  // 이어진 덩어리로 나눠서, 가장 큰 것이 아니면서 상자의 화면 윤곽 밖에 있는 것을 빼요
+  const label = new Int32Array(w * h), parts: { n: number; x0: number; y0: number; x1: number; y1: number; inside: boolean }[] = [{ n: 0, x0: 0, y0: 0, x1: 0, y1: 0, inside: false }], roof = topOf(on, w);
+  const reach = footprint[2] ? ay - (footprint[0] + footprint[1]) * H / 2 / scale - footprint[2] * (W / Math.SQRT2 * Math.sqrt(1 - (H / W) ** 2)) / scale : roof, slack = 2 / scale;
+  const inBox = (x: number, y: number): boolean => { const dx = x - ax; if (dx < -armL - slack || dx > armR + slack) return false; const low = ay - Math.abs(dx) * H / W; return y <= low + slack && y >= Math.min(reach, roof) - slack; };
+  for (let s = 0; s < w * h; s++) {
+    if (!on[s] || label[s]) continue; const id = parts.length, p = { n: 0, x0: w, y0: h, x1: 0, y1: 0, inside: false }, stack = [s]; label[s] = id;
+    while (stack.length) { const i = stack.pop()!, x = i % w, y = (i / w) | 0; p.n++; p.x0 = Math.min(p.x0, x); p.x1 = Math.max(p.x1, x); p.y0 = Math.min(p.y0, y); p.y1 = Math.max(p.y1, y); if (!p.inside && inBox(x, y)) p.inside = true; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy, j = Y * w + X; if (X >= 0 && Y >= 0 && X < w && Y < h && on[j] && !label[j]) { label[j] = id; stack.push(j); } } }
+    parts.push(p);
+  }
+  let main = 1; for (let i = 2; i < parts.length; i++) if (parts[i].n > parts[main].n) main = i;
+  const keep = parts.map((p, i) => i === main || (i > 0 && p.inside)), dropped = parts.flatMap((p, i): Dropped[] => (i && !keep[i] ? [{ at: [p.x0, p.y0, p.x1 - p.x0 + 1, p.y1 - p.y0 + 1], pixels: p.n }] : [])).sort((a, b) => b.pixels - a.pixels);
+  for (let i = 0; i < w * h; i++) if (on[i] && !keep[label[i]]) on[i] = 0;
+
+  const cut = color ? unmix(img, on, color, Math.max(2, Math.ceil(3 * (armL + armR) / 256))) : { width: w, height: h, data: new Uint8Array(data) };
+  if (!color) { const near = grow(on, w, h, 2); for (let i = 0; i < w * h; i++) if (!near[i]) cut.data.fill(0, i * 4, i * 4 + 4); }
+  let backgroundError: number | null = null;
+  if (color) { let sum = 0, n = 0; const near = grow(on, w, h, 3); for (let i = 0; i < w * h; i++) if (near[i] && cut.data[i * 4 + 3] < 255) { const a = cut.data[i * 4 + 3] / 255; for (let k = 0; k < 3; k++) { sum += Math.abs(cut.data[i * 4 + k] * a + color[k] * (1 - a) - data[i * 4 + k]); n++; } } backgroundError = n ? sum / n : 0; }
+
+  // 번진 가장자리를 덜어 낸 그림으로 바닥 변을 다시 재서 배율을 정해요
+  const again = lookAt(cut, W, H, 'floor'); if (again.anchor && again.cells) { [ax, ay] = again.anchor; armL = again.cells[0] * W / 2; armR = again.cells[1] * W / 2; scale = fit(); }
+  const kl = footprint[0] * W / 2 / armL, kr = footprint[1] * W / 2 / armR;
+
+  // 기준점이 정수 픽셀에 오도록 옮겨서 줄여요. 그래야 게임에서 반 픽셀씩 흐려지지 않아요
+  let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (cut.data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+  const ox = Math.max(0, Math.ceil((ax - x0) * scale - 1e-6)), oy = Math.max(0, Math.ceil((ay - y0) * scale - 1e-6)), W2 = Math.max(1, ox + Math.ceil((x1 - ax) * scale - 1e-6)), H2 = Math.max(1, oy + Math.max(0, Math.ceil((y1 - ay) * scale - 1e-6)));
+  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, backgroundError });
+}
+
+function topOf(on: Uint8Array, w: number): number { const i = on.indexOf(1); return i < 0 ? 0 : (i / w) | 0; }
+function grow(on: Uint8Array, w: number, h: number, r: number): Uint8Array { let a = on; for (let n = 0; n < r; n++) { const b = new Uint8Array(a); for (let i = 0; i < w * h; i++) if (a[i]) { const x = i % w; if (x) b[i - 1] = 1; if (x < w - 1) b[i + 1] = 1; if (i >= w) b[i - w] = 1; if (i + w < w * h) b[i + w] = 1; } a = b; } return a; }
+
+/** 가장자리의 점은 물체 색과 배경색이 섞여 있어요. 배경색에서 같은 쪽으로 가장 멀리 있는 둘레의 점을 물체 색으로 보고, 얼마나 섞였는지 구해서 배경색을 덜어 내요. */
+function unmix(img: Pixels, on: Uint8Array, B: number[], band: number): Pixels {
+  const { width: w, height: h, data } = img, out = { width: w, height: h, data: new Uint8Array(w * h * 4) }, off = on.map(v => 1 - v) as Uint8Array, rim = grow(off, w, h, band), near = grow(on, w, h, 1), R = band + 1;
+  for (let i = 0; i < w * h; i++) {
+    if (!near[i]) continue; const o = i * 4; if (on[i] && !rim[i]) { out.data.set([data[o], data[o + 1], data[o + 2], 255], o); continue; }
+    const d0 = data[o] - B[0], d1 = data[o + 1] - B[1], d2 = data[o + 2] - B[2], len = Math.hypot(d0, d1, d2); if (len < 3) continue;
+    const x = i % w, y = (i / w) | 0, like = len < 40 ? 0.9 : 0.97; let far = len;
+    for (let Y = Math.max(0, y - R); Y <= Math.min(h - 1, y + R); Y++) for (let X = Math.max(0, x - R); X <= Math.min(w - 1, x + R); X++) { const j = Y * w + X; if (!on[j]) continue; const q = j * 4, e0 = data[q] - B[0], e1 = data[q + 1] - B[1], e2 = data[q + 2] - B[2], dot = (e0 * d0 + e1 * d1 + e2 * d2) / len; if (dot > far && dot >= like * Math.hypot(e0, e1, e2)) far = dot; }
+    let a = len / far; if (a > 0.93) a = 1; if (a < 0.02) continue;
+    // 배경 위에 다시 얹으면 원본과 같아지도록 색을 되돌려요
+    for (let k = 0; k < 3; k++) out.data[o + k] = Math.round(Math.min(255, Math.max(0, (data[o + k] - (1 - a) * B[k]) / a))); out.data[o + 3] = Math.round(a * 255);
+  }
+  return out;
+}
+
+/** 넓이로 평균 내며 줄여요. 새 그림의 (0, 0)이 원본의 (x0, y0)이에요. 투명한 점의 색은 섞지 않아요. */
+export function areaScale(src: Pixels, width: number, height: number, k: number, x0: number, y0: number): Pixels {
+  const out = { width, height, data: new Uint8Array(width * height * 4) }, s = 1 / k, wide = Math.max(1, s), all = wide * wide;
+  // 키울 때는 가장 가까운 점을 중심으로 한 픽셀 넓이를 평균 내요 (부드럽게 이어짐)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const cx = x0 + (x + 0.5) * s, cy = y0 + (y + 0.5) * s, a0 = cx - wide / 2, b0 = cy - wide / 2, a1 = a0 + wide, b1 = b0 + wide; let r = 0, g = 0, b = 0, a = 0;
+    for (let Y = Math.max(0, Math.floor(b0)); Y < Math.min(src.height, Math.ceil(b1)); Y++) { const wy = Math.min(b1, Y + 1) - Math.max(b0, Y); if (wy <= 0) continue; for (let X = Math.max(0, Math.floor(a0)); X < Math.min(src.width, Math.ceil(a1)); X++) { const wx = Math.min(a1, X + 1) - Math.max(a0, X); if (wx <= 0) continue; const i = (Y * src.width + X) * 4, q = wx * wy * src.data[i + 3]; if (!q) continue; r += src.data[i] * q; g += src.data[i + 1] * q; b += src.data[i + 2] * q; a += q; } }
+    if (a > 0) { const o = (y * width + x) * 4; out.data[o] = Math.round(r / a); out.data[o + 1] = Math.round(g / a); out.data[o + 2] = Math.round(b / a); out.data[o + 3] = Math.round(a / all); }
+  }
+  return out;
+}
+
+/** 줄이고 나서 완전히 투명해진 가장자리 줄을 잘라요 */
+function trim(s: Sprite): Sprite {
+  const { width: w, height: h, data } = s.image; let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
+  if (x1 <= x0) return s; const image = { width: x1 - x0, height: y1 - y0, data: new Uint8Array((x1 - x0) * (y1 - y0) * 4) }; for (let y = y0; y < y1; y++) image.data.set(data.subarray((y * w + x0) * 4, (y * w + x1) * 4), (y - y0) * image.width * 4); return { ...s, image, anchor: [s.anchor[0] - x0, s.anchor[1] - y0] };
+}

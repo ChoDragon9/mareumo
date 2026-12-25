@@ -4,9 +4,9 @@ import type { Pixels } from '../core/outline.ts';
 import { textWidth, writeText } from './font.ts';
 import { newImage, type Image } from './png.ts';
 
-const RED = [255, 60, 60], GREEN = [60, 230, 120], WHITE = [255, 255, 255], TONE: Record<LookResult['verdict'], number[]> = { 합격: [90, 210, 130], 불합격: [255, 70, 70], '확인 필요': [255, 190, 60], '판정 못 함': [150, 160, 180] };
+const RED = [255, 60, 60], GREEN = [60, 230, 120], WHITE = [255, 255, 255], AMBER = [255, 190, 60], TONE: Record<LookResult['verdict'], number[]> = { 합격: [90, 210, 130], 불합격: [255, 70, 70], '확인 필요': [255, 190, 60], '판정 못 함': [150, 160, 180] };
 
-export function lookPicture(src: Pixels, r: LookResult, longest = 720): Image {
+export function lookPicture(src: Pixels, r: LookResult, longest = 720, dropped: { at: [number, number, number, number] }[] = []): Image {
   const k = src.width >= longest || src.height >= longest ? longest / Math.max(src.width, src.height) : Math.max(1, Math.floor(longest / 2 / Math.max(src.width, src.height))), pad = 16, head = 26;
   const w = Math.round(src.width * k), h = Math.round(src.height * k), img = newImage(Math.max(w, 250) + pad * 2, h + pad * 2 + head), ox = pad + (img.width - pad * 2 - w >> 1), oy = pad + head;
   const dot = (x: number, y: number, c: number[]) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= img.width || y >= img.height) return; const i = (y * img.width + x) * 4; img.data[i] = c[0]; img.data[i + 1] = c[1]; img.data[i + 2] = c[2]; img.data[i + 3] = 255; };
@@ -18,6 +18,7 @@ export function lookPicture(src: Pixels, r: LookResult, longest = 720): Image {
   }
   const line = (a: [number, number], b: [number, number], c: number[], thick: number) => { const d = Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])), m = Math.ceil(d * k * 1.5) + 1; for (let i = 0; i <= m; i++) { const x = (a[0] + (b[0] - a[0]) * i / m) * k + ox, y = (a[1] + (b[1] - a[1]) * i / m) * k + oy; for (let t = 0; t < thick; t++) dot(x, y + t, c); } };
   const label = (s: string, x: number, y: number, c: number[]) => { const tw = textWidth(s, 2); x = Math.max(2, Math.min(img.width - tw - 4, Math.round(x))); y = Math.max(2, Math.min(img.height - 18, Math.round(y))); for (let b = -2; b < 16; b++) for (let a = -2; a < tw + 2; a++) dot(x + a, y + b, [15, 17, 22]); writeText(s, x, y, 2, (a, b) => dot(a, b, c)); };
+  for (const { at: [x, y, dw, dh] } of dropped) { const p: [number, number][] = [[x - 3, y - 3], [x + dw + 3, y - 3], [x + dw + 3, y + dh + 3], [x - 3, y + dh + 3]]; p.forEach((q, i) => line(q, p[(i + 1) % 4], AMBER, 2)); if (dropped.length <= 6) label('뺀 조각', x * k + ox - 20, y * k + oy - 24, AMBER); }
   if (r.anchor && r.left && r.right && r.cells) {
     const [ax, ay] = r.anchor, span = (e: { from: [number, number]; to: [number, number] }, dir: number) => Math.max(...[e.from, e.to].map(p => (p[0] - ax) * dir)), L = span(r.left, -1), R = span(r.right, 1), tan = (d: number) => Math.tan(d * Math.PI / 180);
     line([ax, ay], [ax - L, ay - L * tan(r.theta)], GREEN, 2); line([ax, ay], [ax + R, ay - R * tan(r.theta)], GREEN, 2);

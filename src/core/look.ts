@@ -12,7 +12,7 @@ export const OTHER_GRID = (30 - Math.atan(0.5) * DEG) / 2;
 export const OPAQUE = 128;
 /** 물체의 속으로 볼 투명도. 이보다 옅은 점이 물체 아래에 두껍게 이어지면 그림자예요 */
 const SOLID = 250;
-const LONG = 26, CLEAN = 12, WHY_SLACK = 0.5, PARALLEL_NEAR = 5, BG_TOLERANCE = 16, BG_SHARE = 0.75, SPECK = 0.005, REFERENCE_WIDTH = 256;
+const LONG = 26, CLEAN = 12, WHY_SLACK = 0.5, PARALLEL_NEAR = 5, BG_TOLERANCE = 16, BG_SHARE = 0.75, SPECK = 0.05, REFERENCE_WIDTH = 256;
 
 export type Why = '내려다보는 각도가 다름' | '그림이 기울어짐' | '물체가 바닥에서 돌아감' | '원근이 있음' | '기울어졌거나 돌아갔는데 어느 쪽인지 모르겠음' | '모르겠음';
 export interface Edge { /** 바닥 변의 기울기(도) */ angle: number; /** 잰 구간의 가로 길이(px) */ length: number; /** 잰 구간의 양 끝 */ from: [number, number]; to: [number, number] }
@@ -156,6 +156,11 @@ function graySkirt(img: Pixels, r: LookResult): LookResult {
   if (r.verdict !== '불합격' || r.background !== 'removed' || !r.left || !r.right) return r; const bg = rimColor(img), light = Math.max(...bg); if (light - Math.min(...bg) >= 40) return r;
   const inside = (e: Edge): number[] => { const v: number[][] = [[], [], []]; for (let i = 0; i <= 40; i++) { const x = Math.floor(e.from[0] + (e.to[0] - e.from[0]) * i / 40), y = Math.floor(e.from[1] + (e.to[1] - e.from[1]) * i / 40) - 6; if (x >= 0 && y >= 0 && x < img.width && y < img.height) for (let k = 0; k < 3; k++) v[k].push(img.data[(y * img.width + x) * 4 + k]); } return v.map(c => c.sort((a, b) => a - b)[c.length >> 1]); };
   const a = inside(r.left), b = inside(r.right), gray = (c: number[]) => c.every((v, k) => Math.abs(v - bg[k] * Math.max(...c) / light) <= 10); return gray(a) && gray(b) && a.every((v, k) => Math.abs(v - b[k]) <= 4) ? unsureShadow(r) : r;
+}
+
+/** 배경과 확실한 그림자를 뺀 물체의 점과, 뺀 배경색 (다10) */
+export function cleanMask(img: Pixels): { mask: Mask; color: number[] | null } {
+  const { mask, background } = findObject(img), clean = background === 'unknown' ? null : withoutShadow(img, mask, background); return { mask: clean?.sure ? clean.mask : mask, color: background === 'removed' ? rimColor(img) : null };
 }
 
 /** 물체 아래에 붙은 바닥 그림자를 빼요. 그림자가 없어 보이면 null. sure는 색이나 투명도로 확실히 갈랐는지예요. */
