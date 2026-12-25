@@ -5,20 +5,21 @@ import { checkMap, type MapInput } from '../core/map-check.ts';
 import { solveOrder } from '../core/order.ts';
 import { mapPicture } from '../io/map-picture.ts';
 import { writePng } from '../io/png.ts';
-import { describeGrid, InputError, loadScene, type Scene } from '../io/scene.ts';
+import { describeGrid, InputError, type Scene } from '../io/scene.ts';
+import { loadAny, type TiledScene } from '../io/tiled.ts';
 import { list, type Outcome } from '../report.ts';
 
 const n2 = (v: number) => +v.toFixed(2), spot = (p: number[]) => `(${p.map(n2).join(', ')})`;
 
-export function mapCommand(file: string, out: string | null): Outcome { return mapOutcome(loadScene(file, true), out); }
+export function mapCommand(file: string, out: string | null): Outcome { return mapOutcome(loadAny(file, true), out); }
 
-export function mapOutcome(scene: Scene, out: string | null): Outcome {
-  const missing: string[] = [];
+export function mapOutcome(scene: Scene | TiledScene, out: string | null): Outcome {
+  const missing: string[] = [], tiled = 'tiled' in scene ? scene.tiled : null;
   if (!scene.map) missing.push('지도의 크기가 없어요. "map": {"size": [20, 20]}처럼 가로와 세로 칸 수를 적어 주세요');
-  if (!scene.walker) missing.push('사람의 크기가 없어요. "walker": {"size": [0.5, 0.5, 1.5]}처럼 적어 주세요');
-  if (!scene.start) missing.push('시작 자리가 없어요. "start": [2.5, 2.5]처럼 사람이 선 자리의 가운데를 적어 주세요');
+  if (!scene.walker) missing.push(tiled ? '사람의 크기가 없어요. 지도 속성에 walker를 문자열로 더하고 "0.5x0.5x1.5"처럼 적어 주세요' : '사람의 크기가 없어요. "walker": {"size": [0.5, 0.5, 1.5]}처럼 적어 주세요');
+  if (!scene.start) missing.push(tiled ? '시작 자리가 없어요. 물체 층에 점을 놓고 이름을 start로 적어 주세요' : '시작 자리가 없어요. "start": [2.5, 2.5]처럼 사람이 선 자리의 가운데를 적어 주세요');
   if (missing.length) throw new InputError(missing);
-  const m: MapInput = { grid: scene.grid, objects: scene.objects, size: scene.map!.size, walker: scene.walker!.size, start: scene.start!, targets: scene.targets };
+  const m: MapInput = { grid: scene.grid, objects: scene.objects, size: scene.map!.size, walker: scene.walker!.size, start: scene.start!, targets: scene.targets, ...(tiled?.walls.length ? { walls: tiled.walls } : {}) };
   if (m.size[0] * m.size[1] > 250000) throw new InputError([`지도가 ${m.size.join('×')}칸이라 너무 커요. 픽셀이 아니라 칸 수를 적었는지 봐 주세요`]);
   const r = checkMap(m), text: string[] = [], bad: string[] = [], look: string[] = [];
   if (r.misplaced.length) bad.push(`막힌 자리나 지도 밖에 놓인 것이 ${r.misplaced.length}개`); if (r.unreachable.length) bad.push(`시작에서 갈 수 없는 목표가 ${r.unreachable.length}개`); if (r.broken.length) bad.push(`서면 앞뒤가 깨지는 자리가 ${r.broken.length}조각`);

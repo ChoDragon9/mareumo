@@ -38,7 +38,8 @@ export function writeCutScene(scene: Scene, plan: CutPlan, out: string): string[
   const files: string[] = [], taken = new Set<string>(), raw = structuredClone(scene.raw), next: unknown[] = []; mkdirSync(out, { recursive: true });
   for (const o of raw.objects) {
     const src = scene.objects.find(s => s.id === o.id)!, pieces = plan.pieces.filter(p => p.owner === o.id);
-    if (!pieces.length) { if (o.sprite) o.sprite.file = relative(out, src.sprite!.path); next.push(o); continue; }
+    // 타일셋 한 장에서 오려 낸 그림은 따로 저장해요
+    if (!pieces.length) { if (o.sprite && scene.raw.tiles) { const file = freeName(o.id, taken); writePng(join(out, file), src.sprite!.image); files.push(join(out, file)); o.sprite.file = file; } else if (o.sprite) o.sprite.file = relative(out, src.sprite!.path); next.push(o); continue; }
     const cut = src.sprite ? splitSprite(scene.grid, src, pieces) : null;
     pieces.forEach((p, n) => {
       const item: any = { id: p.id, at: o.at, boxes: p.boxes.map(b => ({ from: b.lo.map((v, k) => tidy(v - src.at[k])), size: b.hi.map((v, k) => tidy(v - b.lo[k])) })) };
@@ -46,5 +47,5 @@ export function writeCutScene(scene: Scene, plan: CutPlan, out: string): string[
       next.push(item);
     });
   }
-  raw.objects = next; const path = join(out, 'cut.json'); writeFileSync(path, JSON.stringify(raw, null, 2)); return [path, ...files];
+  raw.objects = next; delete raw.tiles; const path = join(out, 'cut.json'); writeFileSync(path, JSON.stringify(raw, null, 2)); return [path, ...files];
 }

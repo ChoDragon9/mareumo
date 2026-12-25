@@ -11,9 +11,9 @@ import { EXIT, type Outcome } from './report.ts';
 const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞는지 재는 툴
 
 쓰는 법
-  mareumo order <장면.json> [--out 폴더] [--json]
-      물체들의 앞뒤 순서를 풀고, 못 푸는 배치와 흔한 정렬이 틀리는 곳을 알려요
-  mareumo map <장면.json> [--out 폴더] [--json]
+  mareumo order <장면.json | 지도.tmj> [--out 폴더] [--json]
+      물체들의 앞뒤 순서를 풀고, 못 푸는 배치와 흔한 정렬이 틀리는 곳을 알려요. Tiled 지도면 순서를 고친 새 지도도 저장해요
+  mareumo map <장면.json | 지도.tmj> [--out 폴더] [--json]
       시작에서 목표까지 갈 수 있는지, 사람이 끼는 틈과 가려지는 자리가 어디인지 알려요
   mareumo look <그림.png...> [--tile 64x32 | --scene 장면.json] [--kind object|floor] [--fix 폴더] [--save props.json]
       [--sprite 폴더 --footprint 2x3x1.5 [--holes empty|keep]]
@@ -35,7 +35,7 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 
 type Command = (files: string[], out: string | null, opts: Record<string, string>) => Outcome;
 const COMMANDS: Record<string, { run: Command; needs: string; options: string[]; many?: boolean }> = {
-  order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일', options: [] },
+  order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일이나 Tiled 지도', options: [] },
   look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes'], many: true },
   map: { run: ([f], o) => mapCommand(f, o), needs: '장면 파일', options: [] },
   floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from'] },

@@ -8,7 +8,7 @@ import { standAt, walkIn, type BadSpot } from './walk-in.ts';
 import { World } from './world.ts';
 
 export interface MapObject { id: string; boxes: Box[]; solid?: boolean; sprite?: { anchor: [number, number]; image: { width: number; height: number; data: Uint8Array } } }
-export interface MapInput { grid: Grid; objects: MapObject[]; size: [number, number]; walker: Vec3; start: [number, number]; targets: { id: string; at: [number, number] }[] }
+export interface MapInput { grid: Grid; objects: MapObject[]; size: [number, number]; walker: Vec3; start: [number, number]; targets: { id: string; at: [number, number] }[]; /** 그림 없이 막기만 하는 자리 */ walls?: { id: string; boxes: Box[] }[] }
 export interface Gap { between: [string, string]; width: number; /** 틈의 네모 [x0, y0, x1, y1] */ rect: [number, number, number, number] }
 export interface Pocket { area: number; at: [number, number] }
 export interface HiddenArea { at: [number, number]; spots: number; by: string[] }
@@ -62,7 +62,7 @@ export function findGaps(size: [number, number], walker: Vec3, walls: { id: stri
 export function checkMap(m: MapInput, step = 0.25): MapReport {
   // 아주 큰 지도는 2만 자리쯤만 보게 간격을 넓혀요. 넓힌 간격은 결과에 적어요
   while ((m.size[0] / step) * (m.size[1] / step) > 40000) step *= 2;
-  const { grid: g, walker, size } = m, walls = m.objects.filter(o => o.solid !== false).flatMap(o => o.boxes.filter(b => blocks(b, 0, walker[2])).map(box => ({ id: o.id, box })));
+  const { grid: g, walker, size } = m, walls = [...m.objects.filter(o => o.solid !== false), ...(m.walls ?? [])].flatMap(o => o.boxes.filter(b => blocks(b, 0, walker[2])).map(box => ({ id: o.id, box })));
   const floor = buildFloor(size, walker, walls.map(w => w.box), m.start), stand = (x: number, y: number) => standAt(x, y, walker);
   const misplaced: MapReport['misplaced'] = [];
   for (const p of [{ id: '시작', at: m.start }, ...m.targets]) {
