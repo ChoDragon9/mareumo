@@ -26,7 +26,7 @@ for (const [name, faces] of Object.entries(things)) for (const size of [46, 90, 
 });
 test('다6 기준점은 앞 꼭짓점, 칸 수는 바닥 크기, 벽 높이는 세로 모서리 길이', () => {
   const size = 90.5097, s = shot(boxFaces(0, 0, 0, 2, 3, 1.5), { size }, { ss: 2 }), r = see(s.img, 128, 64), [x, y] = s.at([2, 3, 0]);
-  assert.ok(Math.hypot(r.anchor![0] - x, r.anchor![1] - y) < 0.6, `${r.anchor} ${x},${y}`); assert.ok(Math.abs(r.cells![0] - 2) < 0.03 && Math.abs(r.cells![1] - 3) < 0.03, `${r.cells}`); assert.ok(Math.abs(r.wall! - 1.5 * size * Math.cos(Math.PI / 6)) < 2, `${r.wall}`);
+  assert.ok(Math.hypot(r.anchor![0] - x, r.anchor![1] - y) < 0.6, `${r.anchor} ${x},${y}`); assert.ok(Math.abs(r.cells![0] - 2) < 0.03 && Math.abs(r.cells![1] - 3) < 0.03, `${r.cells}`); assert.ok(Math.abs(r.height! - 1.5 * size * Math.cos(Math.PI / 6)) < 2, `${r.height}`);
 });
 test('다4 틀린 예: 기울어진 그림, 돌아간 물체, 원근', () => {
   const house = things['지붕이 45도인 집'], why = (cam: object, f = house) => { const r = see(shot(f, { size: 90, ...cam }, { ss: 2 }).img); return [r.verdict, r.why]; };
@@ -63,13 +63,43 @@ test('세로로 줄일 때 투명한 점의 색이 섞이지 않아요', () => {
 test('명령줄 look: 여러 장, 저장한 물체 정보를 장면에서 불러 쓰기, 덮어쓰지 않기', () => {
   writePng(join(dir, 'house.png'), shot(things['지붕이 45도인 집'], { size: 45.2548 }, { ss: 2 }).img as any); writePng(join(dir, 'iso.png'), shot(things.상자, { size: 90, pitch: ISO }, { ss: 2 }).img as any); writePng(join(dir, 'barrel.png'), shot(barrelFaces(0.5, 1), { size: 90 }).img as any);
   const run = (...a: string[]) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', cwd: dir }), r = run('look', 'house.png', 'iso.png', 'barrel.png', '--tile', '64x32', '--out', 'o', '--save', 'props.json'); assert.equal(r.status, 1, r.stderr + r.stdout); assert.match(r.stdout, /^불합격: 그림 3장/); assert.ok(existsSync(join(dir, 'o/look.png')) && existsSync(join(dir, 'o/house.look.png'))); assert.equal(JSON.parse(readFileSync(join(dir, 'o/look.json'), 'utf8')).images.length, 3);
-  const props = JSON.parse(readFileSync(join(dir, 'props.json'), 'utf8')).props; assert.deepEqual(Object.keys(props), ['house']); assert.deepEqual(props.house.boxes[0].size.slice(0, 2), [2, 3]);
+  const props = JSON.parse(readFileSync(join(dir, 'props.json'), 'utf8')).props; assert.deepEqual(Object.keys(props), ['house']); assert.deepEqual(props.house.boxes[0].size, [2, 3, null], '지붕 때문에 두 방법의 높이가 달라서 비워 둬요 (다6)');
+  props.house.boxes[0].size[2] = 2.3; writeFileSync(join(dir, 'props.json'), JSON.stringify({ props }));
   assert.match(run('look', 'house.png', '--save', 'props.json').stdout, /이미 있는 이름/);
   writeFileSync(join(dir, 'town.json'), JSON.stringify({ props: 'props.json', objects: [{ id: 'h1', prop: 'house', at: [0, 0, 0] }, { id: 'h2', prop: 'house', at: [4, 0, 0] }] })); const t = run('order', 'town.json', '--out', 'town'); assert.equal(t.status, 0, t.stdout);
   writeFileSync(join(dir, 'bad.json'), JSON.stringify({ props: 'props.json', objects: [{ id: 'h1', prop: 'hause', at: [0, 0, 0] }] })); assert.equal(run('order', 'bad.json').status, 3); assert.equal(run('look', 'house.png', '--view', 'square').status, 3); assert.equal(run('look', 'house.png', '--tile', 'big').status, 3); assert.equal(run('look', 'barrel.png').status, 3);
 });
+test('다6 턱이 있는 벽: 옆 모서리가 턱에서 끊기면 높이를 비워 둬요', () => {
+  const step = [...boxFaces(0, 0, 0, 2, 2, 0.2), ...boxFaces(0.3, 0.3, 0.2, 1.7, 1.7, 2)], r = see(shot(step, { size: 90 }, { ss: 2 }).img); assert.equal(r.verdict, '합격', r.reason); assert.equal(r.height, undefined, JSON.stringify(r.heights)); assert.ok(r.heights!.side! < r.heights!.top);
+});
+/** 물체의 실루엣을 납작하게 눌러 만든 그림자를 뒤에 깔아요. bg가 없으면 투명 배경 */
+function squash(img: any, by: number, alpha: number, dx: number, dy: number, bg: number[] | null) {
+  const w = img.width, h = img.height, o = { width: w, height: h, data: new Uint8Array(w * h * 4) }; let y0 = h, y1 = 0; for (let i = 0; i < w * h; i++) if (img.data[i * 4 + 3]) { y0 = Math.min(y0, Math.floor(i / w)); y1 = Math.max(y1, Math.floor(i / w)); }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4, sy = Math.round(y1 - (y1 + dy - y) / by), sx = x - dx, dark = sx >= 0 && sx < w && sy >= y0 && sy <= y1 && img.data[(sy * w + sx) * 4 + 3] > 127 ? alpha : 0, a = img.data[i + 3] / 255;
+    if (bg) { for (let k = 0; k < 3; k++) o.data[i + k] = img.data[i + k] * a + bg[k] * (1 - dark) * (1 - a); o.data[i + 3] = 255; } else { const A = a + dark * (1 - a); for (let k = 0; k < 3; k++) o.data[i + k] = A ? img.data[i + k] * a / A : 0; o.data[i + 3] = 255 * A; } }
+  return o;
+}
+test('검수 P20 눌린 실루엣 그림자: 맞는 그림을 불합격, 틀린 그림을 합격이라고 하지 않아요', () => {
+  const n: Record<string, number> = {};
+  for (const faces of [things.상자, things['지붕이 45도인 집'], boxFaces(0, 0, 0, 1, 1, 2.2, [128, 128, 135])]) for (const good of [true, false]) { const f = shot(faces, { size: 90, pitch: good ? 30 : ISO }, { pad: 30, ss: 2 }).img;
+    for (const bg of [null, [255, 255, 255], [250, 248, 240], [0, 200, 80]]) for (const [by, alpha, dx, dy] of [[0.35, 0.68, -10, 8], [0.5, 0.55, 14, 12]]) { const r = see(squash(f, by, alpha, dx, dy, bg)), sure = !bg || bg[0] === 0; n[`${good} ${sure} ${r.verdict}`] = (n[`${good} ${sure} ${r.verdict}`] ?? 0) + 1; assert.notEqual(r.verdict, good ? '불합격' : '합격', `${bg} ${by} ${r.reason}`); if (sure) assert.equal(r.shadow, 'removed'); } }
+  assert.equal(n['true true 합격'], 12, `투명하거나 색 있는 배경에서는 그림자를 빼고 합격이어야 해요 ${JSON.stringify(n)}`);
+});
+test('검수 P23 가장자리가 울퉁불퉁한 큰 그림: 맞는 그림을 불합격이라고 하지 않아요', () => {
+  let ok = 0, caught = 0; for (let s = 0; s < 4; s++) for (const good of [true, false]) { const src = shot(boxFaces(0, 0, 0, 2, 3, 1.5), { size: 190, pitch: good ? 30 : ISO }, { pad: 20 }).img, r0 = random(s + 1), k = [0, 1, 2, 3, 4].map(() => [0.02 + r0() * 0.15, r0() * 6.3]), wob = (p: number, m: number) => k.reduce((v, [f, q], i) => v + Math.sin(p * f + q + m * i), 0) * 0.9, o = { ...src, data: new Uint8Array(src.data.length) };
+    for (let y = 0; y < src.height; y++) for (let x = 0; x < src.width; x++) { const X = Math.round(x + wob(y, 1)), Y = Math.round(y + wob(x, 2)); if (X >= 0 && Y >= 0 && X < src.width && Y < src.height) o.data.set(src.data.subarray((Y * src.width + X) * 4, (Y * src.width + X) * 4 + 4), (y * src.width + x) * 4); }
+    const r = see(o); assert.notEqual(r.verdict, good ? '불합격' : '합격', `${s} ${r.reason}`); if (good && r.verdict === '합격') ok++; if (!good && r.verdict === '불합격') caught++; }
+  assert.ok(ok >= 2 && caught >= 2, `${ok} ${caught}`);
+});
+test('검수 P21 원본을 덮어쓰지 않고, 이름이 겹치면 번호를 붙여요', () => {
+  const at = mkdtempSync(join(tmpdir(), 'names-')), img = (pitch: number, w: number) => shot(boxFaces(0, 0, 0, w, 1, 1), { size: 45.2548, pitch }, { ss: 2 }).img as any, run = (...a: string[]) => spawnSync(process.execPath, [CLI, ...a], { encoding: 'utf8', cwd: at });
+  writePng(join(at, '마을/집.png'), img(ISO, 1)); writePng(join(at, '성/집.png'), img(ISO, 3)); const before = readFileSync(join(at, '마을/집.png'));
+  const no = run('look', '마을/집.png', '--fix', '마을'); assert.equal(no.status, 3, no.stdout); assert.match(no.stderr + no.stdout, /원본/); assert.deepEqual(readFileSync(join(at, '마을/집.png')), before);
+  run('look', '마을/집.png', '성/집.png', '--fix', '고침', '--out', '결과', '--save', 'props.json'); assert.ok(['고침/집.png', '고침/집-2.png', '결과/집.look.png', '결과/집-2.look.png'].every(f => existsSync(join(at, f))));
+  const { props } = JSON.parse(readFileSync(join(at, 'props.json'), 'utf8')); assert.equal(props['집'].boxes[0].size[0], 1); assert.equal(props['집-2'].boxes[0].size[0], 3); assert.match(props['집-2'].file, /집-2\.png$/);
+});
 test('다9 밑그림을 다시 재면 각도, 기준점, 칸 수, 높이가 준 값과 같아요', () => {
   for (const [f, tile] of [['2x3x1.5', '64x32'], ['1x1x1', '128x64'], ['4x1x2', '64x32'], ['3x3x1', '256x148']]) { const out = join(dir, `g${f}`), r = spawnSync(process.execPath, [CLI, 'guide', '--footprint', f, '--tile', tile, '--out', out], { encoding: 'utf8' }); assert.equal(r.status, 0, r.stdout + r.stderr);
-    const j = JSON.parse(readFileSync(join(out, 'guide.json'), 'utf8')), [w, d, h] = f.split('x').map(Number), m = j.measured; assert.ok(Math.abs(m.cells[0] - w) < 0.05 && Math.abs(m.cells[1] - d) < 0.05 && Math.abs(m.wall - h) < 0.05, JSON.stringify(m)); assert.ok(Math.hypot(m.anchor[0] - j.image.anchor[0], m.anchor[1] - j.image.anchor[1]) < 2); assert.ok(Math.max(readPng(join(out, 'guide.png')).width, readPng(join(out, 'guide.png')).height) > 700); }
+    const j = JSON.parse(readFileSync(join(out, 'guide.json'), 'utf8')), [w, d, h] = f.split('x').map(Number), m = j.measured; assert.ok(Math.abs(m.cells[0] - w) < 0.05 && Math.abs(m.cells[1] - d) < 0.05 && Math.abs(m.height - h) < 0.05, JSON.stringify(m)); assert.ok(Math.hypot(m.anchor[0] - j.image.anchor[0], m.anchor[1] - j.image.anchor[1]) < 2); assert.ok(Math.max(readPng(join(out, 'guide.png')).width, readPng(join(out, 'guide.png')).height) > 700); }
   assert.equal(spawnSync(process.execPath, [CLI, 'guide', '--footprint', '2x3', '--out', dir]).status, 3);
 });

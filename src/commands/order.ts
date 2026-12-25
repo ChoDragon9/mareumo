@@ -30,7 +30,7 @@ export function orderCommand(file: string, out: string | null): Outcome {
   const notes: string[] = [];
   if (r.order) notes.push(...(r.yFlips.length
     ? [`알림: 엔진 기본 정렬(앞 꼭짓점의 화면 Y)로 그리면 ${r.yFlips.length}쌍이 뒤집혀요.`, ...list(r.yFlips, f => `- 앞: ${f.front} (Y ${+f.frontY.toFixed(1)}), 뒤: ${f.back} (Y ${+f.backY.toFixed(1)})${f.tie ? '. Y가 같아서 순서를 장담할 수 없어요' : ''}`)]
-    : ['알림: 이 장면은 엔진 기본 정렬(앞 꼭짓점의 화면 Y)로도 앞뒤가 맞아요.']));
+    : ['알림: 이 장면은 엔진 기본 정렬(앞 꼭짓점의 화면 Y)로도 앞뒤가 맞아요.']), ...(r.floor.length ? [`알림: 엔진 정렬과 견줄 때 바닥은 뺐어요. 바닥으로 본 것: ${r.floor.slice(0, 6).join(', ')}${r.floor.length > 6 ? ` 등 ${r.floor.length}개` : ''}`] : []));
   const outside = r.outside.filter(o => o.pixels);
   if (outside.length) notes.push('알림: 상자의 화면 윤곽 밖으로 나온 그림이 있어요. 비율이 크면 상자 크기나 anchor를 잘못 적었을 수 있어요.', ...list([...outside].sort((a, b) => b.percent - a.percent), o => `- ${o.id}: ${o.pixels}픽셀 (그림의 ${o.percent}%)`));
   notes.push(r.walk ? `알림: 걸어 들어가는 검사는 앞뒤가 바뀔 수 있는 선으로 바닥을 나눠 ${r.walk.checked}조각을 모두 봤어요.` : '알림: 걸어 들어가는 검사는 하지 않았어요. 장면에 "walker": {"size": [0.5, 0.5, 1.5]}처럼 사람 크기를 적으면 해요.');
@@ -54,7 +54,7 @@ export function orderCommand(file: string, out: string | null): Outcome {
   const json = {
     tool: 'mareumo order', verdict: r.verdict, scene: file, grid: { ...g, about: describeGrid(g) },
     order: r.order, index: r.order ? Object.fromEntries(r.order.map((id, i) => [id, i])) : null,
-    knots: r.knots, overlaps: r.overlaps, flatTies: r.flatTies, unsure: r.unsure, outside: r.outside, walk: r.walk, cut: plan, ySortFlips: r.yFlips, pairs: r.pairs, diffPixels: r.diffPixels, labels, notes: scene.notes,
+    knots: r.knots, overlaps: r.overlaps, flatTies: r.flatTies, unsure: r.unsure, outside: r.outside, walk: r.walk, cut: plan, ySortFlips: r.order ? r.yFlips : [], floor: r.floor, pairs: r.pairs, diffPixels: r.diffPixels, labels, notes: scene.notes,
   };
   if (out) writeFileSync(join(out, 'order.json'), JSON.stringify(json, null, 2));
   return { verdict: r.verdict, text: [...text, '', ...notes], json, files };

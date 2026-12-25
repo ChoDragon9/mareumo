@@ -29,6 +29,11 @@ test('나1 긴 집과 사람: 집 먼저, 사람 나중. 나9는 이 쌍을 뒤�
   assert.deepEqual(r.order, ['house', 'man']); assert.equal(r.yFlips.length, 1);
   assert.deepEqual([r.yFlips[0].back, r.yFlips[0].front], ['house', 'man']); assert.ok(Math.abs(r.yFlips[0].backY - 96) < 1e-9 && Math.abs(r.yFlips[0].frontY - 51.2) < 1e-9);
 });
+test('나9 바닥은 빼고 견줘요. 바닥으로 본 물체를 적어요', () => {
+  const tiles = [[0, 0], [1, 0], [0, 1], [1, 1], [2, 0], [2, 1]].map(([x, y]) => thing(`t${x}${y}`, [x, y, -0.2, 1, 1, 0.2])), slab = thing('slab', [0, 2, -0.2, 6, 4, 0.2]), man = thing('man', [1.2, 0.3, 0, 0.3, 0.3, 1.5]), r = solveOrder(G, [...tiles, slab, man, thing('man2', [1, 3, 0, 0.3, 0.3, 1.5])]);
+  assert.deepEqual(r.floor, ['slab', 't00', 't01', 't10', 't11', 't20', 't21']); assert.deepEqual(r.yFlips, [], '바닥 때문에 뒤집히는 쌍은 세지 않아요');
+  assert.deepEqual(solveOrder(G, [slab, man]).floor, ['slab']); assert.deepEqual(solveOrder(G, tiles).floor, [], '바닥만 있으면 빼지 않아요'); assert.equal(solveOrder(G, [thing('house', [0, 1, 0, 4, 1, 2]), thing('p', [0.4, 2.2, 0, 0.3, 0.3, 1])]).yFlips.length, 1);
+});
 test('나9 한 칸 물체만 있으면 0쌍', () => { const list: Thing[] = []; for (let x = 0; x < 6; x++) for (let y = 0; y < 6; y++) if ((x * 7 + y * 3) % 4) list.push(thing(`c${x}${y}`, [x, y, 0, 1, 1, 1 + (x + y) % 3])); const r = checkOrder(G, list); assert.equal(r.verdict, '합격'); assert.equal(r.yFlips.length, 0); });
 test('나5 맞닿은 상자는 파고든 것이 아니에요', () => { const r = checkOrder(G, [thing('a', [0, 0, 0, 1, 1, 1]), thing('b', [1, 0, 0, 1, 1, 1])]); assert.equal(r.verdict, '합격'); assert.equal(r.overlaps.length, 0); });
 test('나5 소수로 적어 0.1+0.2처럼 어긋난 맞닿음도 파고든 것이 아니에요', () => { const r = checkOrder(G, [{ id: 'a', boxes: [{ lo: [0, 0, 0], hi: [0.1 + 0.2, 1, 1] }] }, { id: 'b', boxes: [{ lo: [0.3, 0, 0], hi: [1, 1, 1] }] }]); assert.equal(r.verdict, '합격'); });

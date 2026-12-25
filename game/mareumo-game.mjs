@@ -126,13 +126,13 @@ function solveOrder(g      , input         )              {
   const shadow = around.map(b => screenBox(g, b));
   const Y = things.map(t => anchorPoint(g, t.boxes)[1]);
   const after             = things.map(() => []);
-  const pairs         = [], overlaps                     = [], flatTies                     = [], yFlips          = [];
+  const pairs         = [], overlaps                     = [], flatTies                     = [], yFlips          = [], ground = floorOf(around);
 
   const link = (back        , front        ) => {
     after[back].push(front);
     pairs.push({ back: things[back].id, front: things[front].id });
     const gap = Y[front] - Y[back];
-    if (gap <= EPS * g.H) yFlips.push({ back: things[back].id, front: things[front].id, backY: Y[back], frontY: Y[front], tie: Math.abs(gap) <= EPS * g.H });
+    if (gap <= EPS * g.H && !ground.has(back) && !ground.has(front)) yFlips.push({ back: things[back].id, front: things[front].id, backY: Y[back], frontY: Y[front], tie: Math.abs(gap) <= EPS * g.H });
   };
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     if (!screensTouch(shadow[i], shadow[j])) continue;
@@ -148,7 +148,16 @@ function solveOrder(g      , input         )              {
   const key = Y.map(yKey);
   const byYThenId = (a        , b        ) => key[a] - key[b] || cmpId(things[a].id, things[b].id);
   const order = knots.length ? null : drawOrder(after, byYThenId).map(i => things[i].id);
-  return { order, pairs, knots, overlaps, flatTies, yFlips };
+  return { order, pairs, knots, overlaps, flatTies, yFlips, floor: things.filter((_, i) => ground.has(i)).map(t => t.id) };
+}
+
+/** 바닥으로 볼 물체의 번호. 윗면이 바닥이 아닌 모든 물체의 아랫면보다 높지 않은 것들이에요 (나9). 게임은 보통 바닥을 따로 먼저 그려요. */
+function floorOf(around       )              {
+  for (const level of [...new Set(around.map(b => b.hi[2]))].sort((a, b) => a - b)) {
+    const under = around.map(b => b.hi[2] <= level + EPS); if (under.every(v => v)) break;
+    if (around.every((b, i) => under[i] || b.lo[2] >= level - EPS)) return new Set(under.flatMap((v, i) => (v ? [i] : [])));
+  }
+  return new Set();
 }
 
 /** 소수 오차로 순서가 갈리지 않게 백만분의 1픽셀로 맞춘 값 */

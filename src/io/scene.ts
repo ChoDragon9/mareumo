@@ -6,10 +6,10 @@ import type { Box } from '../core/occlude.ts';
 import { PngError, readPng, type Image } from './png.ts';
 
 export interface SceneObject {
-  id: string; at: Vec3; boxes: Box[];
+  id: string; at: Vec3; boxes: Box[]; solid?: boolean;
   sprite?: { file: string; path: string; anchor: [number, number]; image: Image };
 }
-export interface Scene { grid: Grid; objects: SceneObject[]; walker?: { size: Vec3 }; notes: string[]; file: string; raw: any }
+export interface Scene { grid: Grid; objects: SceneObject[]; walker?: { size: Vec3 }; map?: { size: [number, number] }; start?: [number, number]; targets: { id: string; at: [number, number] }[]; notes: string[]; file: string; raw: any }
 
 /** 입력이 틀렸을 때. 찾은 것을 모두 담아요. */
 export class InputError extends Error {
@@ -57,6 +57,15 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
     if (isVec(z, 3) && z.every(v => v > 0)) walker = { size: z as Vec3 }; else bad.push(`walker의 size는 0보다 큰 숫자 세 개 [가로, 세로, 키]여야 해요 (지금 ${show(z)})`);
     if (raw.walker && typeof raw.walker === 'object') known(raw.walker, ['size'], 'walker');
   }
+  let map: Scene['map'], start: Scene['start']; const targets: Scene['targets'] = [];
+  if (raw.map !== undefined) { const z = raw.map?.size; if (isVec(z, 2) && z.every(v => v > 0)) map = { size: z as [number, number] }; else bad.push(`map의 size는 0보다 큰 숫자 두 개 [가로, 세로] 칸이어야 해요 (지금 ${show(z)})`); }
+  if (raw.start !== undefined) { if (isVec(raw.start, 2)) start = raw.start as [number, number]; else bad.push(`start는 숫자 두 개 [x, y]여야 해요 (지금 ${show(raw.start)})`); }
+  if (raw.targets !== undefined) {
+    if (!Array.isArray(raw.targets)) bad.push('targets는 목록이어야 해요'); else raw.targets.forEach((t: any, i: number) => {
+      const id = typeof t?.id === 'string' && t.id ? t.id : null; if (!id) bad.push(`${i + 1}번째 목표에 id가 없어요`); else if (targets.some(v => v.id === id)) bad.push(`목표 id "${id}"이(가) 겹쳐요`);
+      if (!isVec(t?.at, 2)) bad.push(`${id ? `목표 "${id}"` : `${i + 1}번째 목표`}의 at은 숫자 두 개 [x, y]여야 해요 (지금 ${show(t?.at)})`); else if (id) targets.push({ id, at: t.at });
+    });
+  }
   const objects: SceneObject[] = [], seen = new Map<string, number>();
   if (!Array.isArray(raw.objects)) bad.push('objects 목록이 없어요');
   else if (!raw.objects.length) bad.push('objects가 비어 있어요. 검사할 물체가 없어요');
@@ -99,10 +108,10 @@ export function parseScene(raw: any, file = '장면.json'): Scene {
         }
       }
     }
-    if (bad.length === before) objects.push({ id: o.id, at: o.at, boxes, ...(sprite ? { sprite } : {}) });
+    if (bad.length === before) objects.push({ id: o.id, at: o.at, boxes, ...(sprite ? { sprite } : {}), ...(o.solid === undefined ? {} : { solid: o.solid }) });
   });
   if (bad.length) throw new InputError(bad);
-  return { grid: { view, W, H, zPx }, objects, ...(walker ? { walker } : {}), notes, file, raw };
+  return { grid: { view, W, H, zPx }, objects, ...(walker ? { walker } : {}), ...(map ? { map } : {}), ...(start ? { start } : {}), targets, notes, file, raw };
 }
 
 /** "prop": 이름을 물체 정보 목록(props)에서 찾아 상자와 그림으로 바꿔 넣어요. 목록은 장면에 바로 적거나 파일 이름으로 적어요. */
