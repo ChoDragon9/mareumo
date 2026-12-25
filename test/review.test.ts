@@ -11,7 +11,7 @@ import { World } from '../src/core/world.ts';
 import { readPng, writePng } from '../src/io/png.ts';
 import { InputError } from '../src/io/scene.ts';
 import { drawMan, makeCam, scene } from './materials/figure.mjs';
-import { over } from './materials/shapes.mjs';
+import { boxFaces, houseFaces, over, shot } from './materials/shapes.mjs';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'review-'));
 const readProps = (file: string) => JSON.parse(readFileSync(file, 'utf8')).props;
@@ -41,6 +41,34 @@ test('검수2 틀린 예: 상자가 달라지면 상자는 손대지 않고 확�
   assert.deepEqual(readProps(save).hero.boxes[0].size, [0.5, 0.5, 1.25]); assert.deepEqual(readProps(save).hero.anchor, (bigger.json as any).images[0].sprite.anchor);
   // 다른 폴더에 만든 그림: 저장된 항목은 옛 파일을 가리키고 그 파일은 안 바뀌었으니 그대로 둬요
   const other = lookCommand([file], null, { ...FIGURE, sprite: join(dir, 'else'), save, feet: '290,540' }); assert.match(other.text.join('\n'), /이미 있는 이름/); assert.equal(readProps(save).hero.file, join('img', 'hero.png'));
+});
+
+test('검수2 이름을 손으로 바꾼 항목도 같은 파일이면 기준점을 고치고, 같은 이름을 새로 더하지 않아요', () => {
+  const dir = tmp(), file = man(dir), save = join(dir, 'props.json'), sprite = join(dir, 'img');
+  lookCommand([file], null, { ...FIGURE, sprite, save }); const p = JSON.parse(readFileSync(save, 'utf8')); p.props.player = p.props.hero; delete p.props.hero; writeFileSync(save, JSON.stringify(p));
+  const r = lookCommand([file], null, { ...FIGURE, sprite, save, feet: '290,540' }); assert.equal(r.verdict, '합격', r.text.join('\n')); assert.deepEqual(Object.keys(readProps(save)), ['player']); assert.deepEqual(readProps(save).player.anchor, (r.json as any).images[0].sprite.anchor);
+});
+test('검수2 물체(--kind object): 기준점을 고치고, 가로세로가 다르면 확인 필요, 손으로 나눈 상자와 고친 높이는 합격이에요', () => {
+  const dir = tmp(), file = join(dir, 'box.png'), save = join(dir, 'props.json'), sprite = join(dir, 'img'); writePng(file, over(shot(boxFaces(0, 0, 0, 1, 2, 1), { size: 200 }, { pad: 40 }).img, [0, 250, 10]));
+  const run = (footprint: string) => lookCommand([file], null, { tile: '64x32', sprite, save, footprint }), edit = (f: (e: any) => void) => { const p = JSON.parse(readFileSync(save, 'utf8')); f(p.props.box); writeFileSync(save, JSON.stringify(p)); };
+  assert.equal(run('1x2x1').verdict, '합격'); const anchor = readProps(save).box.anchor;
+  edit(e => { e.anchor = [0, 0]; e.boxes = [{ from: [0, 0, 0], size: [1, 1, 1.2] }, { from: [0, 1, 0], size: [1, 1, 0.5] }]; });
+  const split = run('1x2x1'); assert.equal(split.verdict, '합격', split.text.join('\n')); assert.deepEqual(readProps(save).box.anchor, anchor); assert.equal(readProps(save).box.boxes.length, 2);
+  edit(e => { e.boxes = [{ from: [0, 0, 0], size: [1, 2, 1.4] }]; }); const taller = run('1x2x1'); assert.equal(taller.verdict, '합격'); assert.match(taller.text.join('\n'), /알림: .*상자/);
+  edit(e => { e.boxes = [{ from: [0, 0, 0], size: [1, 3, 1] }]; }); const wider = run('1x2x1'); assert.equal(wider.verdict, '확인 필요', wider.text.join('\n')); assert.match(wider.text[0], /상자/);
+});
+test('검수2 높이를 빼고 적은 뒤 손으로 채운 높이는 다시 돌려도 그대로고 알림도 없어요. --fix로 다시 쓴 그림도 기준점을 고쳐요', () => {
+  const dir = tmp(), file = join(dir, 'house.png'), save = join(dir, 'props.json'); writePng(file, over(shot(houseFaces(2, 3, 1.3), { size: 200 }, { pad: 40 }).img, [0, 250, 10]));
+  const run = () => lookCommand([file], null, { tile: '64x32', sprite: join(dir, 'img'), save, footprint: '2x3' }); run(); const p = JSON.parse(readFileSync(save, 'utf8')); assert.equal(p.props.house.boxes[0].size[2], null, '이 시험 그림은 높이를 비워 두어야 해요'); p.props.house.boxes[0].size[2] = 2.3; writeFileSync(save, JSON.stringify(p));
+  const again = run(); assert.doesNotMatch(again.text.join('\n'), /이번 그림의 상자/); assert.equal(readProps(save).house.boxes[0].size[2], 2.3);
+  const squashed = join(dir, 'low.png'), fixed = join(dir, 'fix.json'); writePng(squashed, over(shot(boxFaces(0, 0, 0, 1, 1, 1), { size: 200, pitch: 35 }, { pad: 40 }).img, [0, 250, 10]));
+  const fix = () => lookCommand([squashed], null, { tile: '64x32', fix: join(dir, 'f'), save: fixed }); const first = fix(); assert.ok(first.files.some(f => f.endsWith(join('f', 'low.png'))), first.text.join('\n')); const anchor = readProps(fixed).low.anchor; const q = JSON.parse(readFileSync(fixed, 'utf8')); q.props.low.anchor = [0, 0]; writeFileSync(fixed, JSON.stringify(q)); fix(); assert.deepEqual(readProps(fixed).low.anchor, anchor);
+});
+
+test('검수3 --feet의 네 쪽 경계를 하나씩', () => {
+  const dir = tmp(), file = man(dir), look = (feet: string) => lookCommand([file], null, { kind: 'figure', tile: '64x32', feet }), [x0, y0, x1, y1] = (look('300,560').json as any).images[0].box;
+  for (const [name, feet] of [['왼쪽', `${x0 - 1},560`], ['오른쪽', `${x1 + 1},560`], ['아래', `300,${y1 + 1}`], ['위', `300,${y0}`]]) assert.equal(look(feet).verdict, '확인 필요', `${name} ${feet}`);
+  for (const feet of [`${x0},560`, `${x1},560`, `300,${y1}`]) assert.equal(look(feet).verdict, '합격', feet);
 });
 
 test('검수3 엉뚱한 --feet는 --sprite가 없어도 합격이 아니에요', () => {
@@ -79,6 +107,11 @@ test('검수10 World.from과 put은 틀린 투명도를 조용히 받지 않아�
   assert.throws(() => World.from(sc, null, { images: { 'img/집.png': { width: 4, height: 4, alpha: new Float32Array(16).fill(0.5) } } }), /0부터 255/);
   assert.throws(() => new World().put({ id: 'a', at: [0, 0, 0], boxes: [box], image: { width: 4, height: 4, alpha: new Array(16).fill(300), anchor: [2, 4] } }), /0부터 255/);
   assert.throws(() => new World().put({ id: 'a', at: [0, 0, 0], boxes: [box], image: { width: 4, height: 4, alpha: new Uint8Array(9), anchor: [2, 4] } }), /가로 × 세로/);
+  assert.throws(() => new World().put({ id: 'a', at: [0, 0, 0], boxes: [box], image: { width: 4, height: 4, alpha: new Uint8Array(16), anchor: [NaN, 4] } }), /image\.anchor/);
+  // 안 쓰겠다는 뜻의 null과 undefined, 폴더 이름이 아예 다른 같은 파일 이름은 그대로 받아요
+  assert.doesNotThrow(() => new World().put({ id: 'a', at: [0, 0, 0], boxes: [box], image: null as any }));
+  assert.doesNotThrow(() => World.from(sc, null, { images: { 'img/집.png': undefined as any } })); assert.doesNotThrow(() => World.from(sc, null, { images: { '겨울/집.png': ok } }));
+  assert.throws(() => World.from(sc, null, { images: { './집.png': ok } }), /img\/집\.png/);
 });
 
 test('검수11 --walker의 키 막대까지 넣어 밑그림의 크기를 정하고, 터무니없으면 만들지 않아요', () => {
@@ -86,6 +119,9 @@ test('검수11 --walker의 키 막대까지 넣어 밑그림의 크기를 정하
   assert.ok(Math.max(im.width, im.height) <= 1024 * 1.25 + 2, `${im.width}×${im.height}`); assert.ok((tall.json as any).image.scale >= 1);
   assert.throws(() => guideCommand(join(dir, 'b'), { footprint: '1x1x1', walker: '0.5x0.5x500' }), (e: any) => e instanceof InputError && /너무 커요/.test(e.message)); assert.ok(!existsSync(join(dir, 'b', 'guide.png')));
   assert.throws(() => guideCommand(join(dir, 'c'), { footprint: '400x400x1' }), (e: any) => e instanceof InputError && /너무 커요/.test(e.message));
+  // 한도는 여백까지 넣은 크기예요. 큰 칸의 큰 건물은 만들고, 여백 때문에 한도를 넘는 것은 만들지 않아요
+  assert.equal(guideCommand(join(dir, 'd'), { footprint: '17x17x1', tile: '256x128' }).verdict, '합격'); const big = readPng(join(dir, 'd', 'guide.png')); assert.ok(Math.max(big.width, big.height) <= 8192, `${big.width}×${big.height}`);
+  assert.throws(() => guideCommand(join(dir, 'e'), { footprint: '26x26x1', tile: '256x128' }), (e: any) => e instanceof InputError && /너무 커요/.test(e.message));
 });
 
 // ---- 얼룩 기준(임시)은 알림에만 써요 (검수 4, 5) ----

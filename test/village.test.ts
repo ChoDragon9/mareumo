@@ -33,7 +33,7 @@ test('예제 마을: 같은 그림의 판정이 바닥 한 칸의 크기에 따�
 
 test('예제 마을: 검수에서 판정이 바뀌던 크기에서도 합격이에요 (P35 검수 1. 줄인 그림을 못 재는 것은 그림이 틀렸다는 증거가 아니에요)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'village-size2-'));
-  for (const [name, foot, T] of [['crate', '1x1x1', '288x144'], ['crate', '1x1x1', '300x150'], ['crate', '1x1x1', '16x8'], ['wall', '1x3x1.5', '416x208'], ['wall', '1x3x1.5', '500x250']]) { const r = run('look', pic(name), '--tile', T, '--sprite', join(dir, T), '--footprint', foot); assert.equal(r.status, 0, `${name} ${T}: ${r.out}`); }
+  for (const [name, foot, T] of [['crate', '1x1x1', '288x144'], ['crate', '1x1x1', '300x150'], ['crate', '1x1x1', '16x8'], ['wall', '1x3x1.5', '416x208'], ['wall', '1x3x1.5', '500x250']]) { const r = run('look', pic(name), '--tile', T, '--sprite', join(dir, T), '--footprint', foot); assert.equal(r.status, 0, `${name} ${T}: ${r.out}`); if (['288x144', '416x208'].includes(T)) assert.match(r.out, /다시 재니/, `${name} ${T}: 반 넘게 찬 점만으로 못 재면 다른 두 가지로 재요`); }
 });
 
 test('예제 마을: 받은 바닥 무늬는 그대로 쓰면 확인 필요, --mend로 이으면 합격이고 --patch로 표시를 덮어요 (P37, P38)', () => {

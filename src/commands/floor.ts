@@ -40,13 +40,13 @@ export function floorCommand(file: string, out: string | null, o: FloorOptions):
     if (covered.length) { pattern = patchSpots(pattern, covered); did.push(`둘레와 다른 얼룩 ${covered.length}곳을 무늬의 다른 곳으로 덮었어요: ${at(covered)}`); }
     if (o.mend !== undefined) {
       const before = squareSeams(pattern);
-      if (before.some(q => q.stands)) { pattern = mendSeams(pattern); const after = squareSeams(pattern); seams = { before: before.map(q => q.seam), after: after.map(q => q.seam) }; did.push(`무늬의 양 끝을 섞어 이었어요. 이음새를 건너는 차이가 ${before.map((q, k) => `${k ? '위아래' : '좌우'} ${n1(q.seam)} → ${n1(after[k].seam)}`).join(', ')}이 됐어요`); notes.push('손본 무늬는 섞은 띠(한 변의 8분의 1)가 조금 달라 보일 수 있어요. 벽돌처럼 줄이 있는 무늬는 줄이 겹쳐 보일 수 있으니 floor.png를 봐 주세요'); }
+      if (before.some(q => q.stands)) { pattern = mendSeams(pattern); const after = squareSeams(pattern); seams = { before: before.map(q => q.seam), after: after.map(q => q.seam) }; did.push(`무늬의 양 끝을 섞어 이었어요. 이음새를 건너는 차이가 ${before.map((q, k) => `${k ? '위아래' : '좌우'} ${n1(q.seam)} → ${n1(after[k].seam)}`).join(', ')}이 됐어요`); notes.push('손본 무늬의 합격은 양 끝이 이어지는지만 잰 거예요. 한쪽이 밝고 한쪽이 어두운 무늬는 이어도 칸마다 되풀이되는 격자가 보일 수 있고, 벽돌처럼 줄이 있는 무늬는 줄이 겹쳐 보일 수 있어요. floor.png를 꼭 열어 봐 주세요'); }
       else notes.push('--mend를 적으셨지만 이을 이음새가 없어서 양 끝은 그대로 뒀어요');
     }
-    if (o.patch !== undefined && !covered.length) notes.push('--patch를 적으셨지만 덮을 얼룩이 없어요');
+    if (o.patch !== undefined) notes.push(covered.length ? '--patch는 일부러 그린 것이나 밝기가 고르지 않은 자리도 덮을 수 있어요. .mended.png를 보고 원하지 않은 곳이 덮였으면 --patch를 빼 주세요' : '--patch를 적으셨지만 덮을 얼룩이 없어요');
     if (did.length) { mended = join(out!, `${name}.mended.png`); spots = findSpots(pattern); mendJson = { spots: covered, seams }; }
     const small = spots.filter(p => !wide(p)), large = spots.filter(wide);
-    if (small.length) notes.push(`무늬에 둘레와 다른 얼룩이 ${small.length}곳 ${covered.length ? '남았어요' : '있어요'}: ${at(small)}. 그림 구석의 표시(워터마크)면 깔 때 타일마다 되풀이돼요${o.patch !== undefined ? '' : '. --patch를 붙이면 무늬의 다른 곳으로 덮어요'}. 일부러 그린 꽃이나 돌이면 그대로 두세요. 얼룩 기준은 임시라 판정에는 쓰지 않아요`);
+    if (small.length) notes.push(`무늬에 둘레와 다른 얼룩이 ${small.length}곳 ${covered.length ? '남았어요' : '있어요'}: ${at(small)}. 그림 구석의 표시(워터마크)면 깔 때 타일마다 되풀이돼요. 밝기가 고르지 않은 무늬에서도 나와요${o.patch !== undefined ? '' : '. --patch를 붙이면 무늬의 다른 곳으로 덮어요'}. 일부러 그린 꽃이나 돌이면 그대로 두세요. 얼룩 기준은 임시라 판정에는 쓰지 않아요`);
     if (large.length) notes.push(`무늬에 넓게 걸친 곳 ${large.length}곳이 둘레와 달라요: ${at(large)}. 밝기가 고르지 않거나 양 끝이 안 이어져서일 수 있어서 --patch로도 덮지 않아요. 얼룩 기준은 임시라 판정에는 쓰지 않아요`);
     img = fromSquare(pattern, TW, TH); made = join(out!, `${name}.tile.png`);
     if (src.width !== src.height) notes.push(`무늬가 ${src.width}×${src.height}px이라 정사각형이 아니에요. 한 칸에 맞게 한쪽이 눌렸어요`); if (src.width < TW || src.height < TW) notes.push(`무늬가 ${src.width}×${src.height}px로 작아서 흐리거나 각져 보일 수 있어요. 가로세로 ${TW}px 이상이면 좋아요`);
@@ -62,7 +62,7 @@ export function floorCommand(file: string, out: string | null, o: FloorOptions):
   else if (wrongAngle) text.push('확인 필요: 틈은 없지만 타일의 바닥선이 이 격자와 나란하지 않아요.');
   else text.push('합격: 틈이 없고 이음새도 튀지 않아요.');
   if (r.gap.pixels) text.push('', r.gap.thinnest > 0 ? `- 테두리가 반투명해요(가장 옅은 곳의 투명도 ${r.gap.thinnest}). 부드러운 테두리를 없애고 픽셀마다 꽉 채우거나 비워 주세요` : '- 타일이 바닥 한 칸보다 작거나 모양이 달라요. 줄마다 2, 6, 10… 픽셀로 늘어나는 마름모를 꽉 채워 주세요', '- 위에서 내려다본 네모 무늬가 있으면 --from square로 꼭 맞는 타일을 만들 수 있어요');
-  if (!boxed) for (const s of stands) text.push('', `${s.side}: 이웃 픽셀의 차이가 평균 ${n1(s.seam)}예요. 안쪽에서는 가장 큰 줄도 ${n1(s.worstInside)}예요. ${o.from ? (o.mend !== undefined ? '손봤지만 아직 튀어요. 무늬의 양 끝이 이어지게 다시 받아 주세요' : '--mend를 붙이면 양 끝을 섞어 이어 줘요. 줄이 있는 무늬면 이어지게 다시 받는 편이 좋아요') : '무늬의 양 끝이 이어지게 다시 그려 주세요'}`);
+  if (!boxed) for (const s of stands) text.push('', `${s.side}: 이웃 픽셀의 차이가 평균 ${n1(s.seam)}예요. 안쪽에서는 가장 큰 줄도 ${n1(s.worstInside)}예요. ${o.from ? (o.mend !== undefined ? `손봤지만 아직 튀어요. ${o.patch !== undefined ? '--patch를 빼고 돌려 보거나, ' : ''}무늬의 양 끝이 이어지게 다시 받아 주세요` : '--mend를 붙이면 양 끝을 섞어 이어 줘요. 줄이 있는 무늬면 이어지게 다시 받는 편이 좋아요') : '무늬의 양 끝이 이어지게 다시 그려 주세요'}`);
   if (wrongAngle) text.push('', `- 바닥선이 ${seen!.left ? n1(seen!.left.angle) : '?'}도, ${seen!.right ? n1(seen!.right.angle) : '?'}도예요 (맞는 값 ${n1(slopeOf(W, H) * 180 / Math.PI)}도). mareumo look으로 재고 --fix로 고칠 수 있는지 봐 주세요`);
   if (r.overlap?.pixels && !boxed) notes.push(`두 번 칠해지는 픽셀이 ${r.overlap.pixels}개(${r.overlap.percent.toFixed(2)}%)예요. 불투명하면 안 보이지만 물처럼 반투명한 타일이면 줄이 보여요`);
   if (r.thick) notes.push('옆면이 있는 두꺼운 타일로 봐서 겹침은 세지 않았어요'); if (r.verdict !== '불합격' && !r.seams.length) notes.push('타일이 작아서 이음새는 재지 않았어요');

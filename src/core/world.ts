@@ -67,20 +67,20 @@ export class World {
     const w = new World({ view: scene.view, tile: scene.tile, zPx: scene.zPx, ...(scene.map ? { limit: [0, 0, scene.map.size[0], scene.map.size[1]] } : {}) });
     for (const o of scene.objects) {
       const p = o.prop === undefined ? undefined : Object.hasOwn(list, o.prop) ? list[o.prop] : null; if (p === null) throw new Error(`물체 "${o.id}"이(가) 부르는 prop "${o.prop}"이(가) 물체 정보에 없어요`); if (w.#all.has(o.id)) throw new Error(`id "${o.id}"이(가) 겹쳐요`);
-      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor, has = file !== undefined && Object.hasOwn(images, file), im = has ? images[file] : undefined;
+      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor, has = file !== undefined && Object.hasOwn(images, file) && images[file] !== undefined, im = has ? images[file] : undefined;
       if (file !== undefined) (has ? used : missing).add(file); if (has) checkAlpha(`그림 "${file}"`, im!);
       if (im && !anchor) throw new Error(`물체 "${o.id}"의 그림 "${file}"에 anchor가 없어서 투명도를 놓을 자리를 알 수 없어요`);
       w.put({ id: o.id, at: o.at, boxes: (o.boxes ?? p?.boxes)!, ...(solid === undefined ? {} : { solid }), ...(file === undefined ? {} : { file }), ...(anchor === undefined ? {} : { anchor }), ...(im ? { image: { width: im.width, height: im.height, alpha: im.alpha, anchor: anchor! } } : {}) });
     }
-    // 폴더를 빼거나 잘못 적으면 그 물체는 말없이 상자로 재요. 파일 이름이 같은데 적은 글이 다르면 알려요. 그 밖의 안 쓰는 그림은 그냥 둬요 (검수 10)
-    const tail = (path: string) => path.split(/[\\/]/).pop()!.toLowerCase();
-    for (const name of Object.keys(images)) if (!used.has(name)) { const near = [...missing].find(file => tail(file) === tail(name)); if (near !== undefined) throw new Error(`images의 이름 "${name}"은(는) 물체가 부르는 "${near}"과(와) 달라요. 이름은 물체 정보의 file과 똑같이 적어 주세요`); }
+    // 폴더를 빼거나 더 붙여 적으면 그 물체는 말없이 상자로 재요. 한쪽이 다른 쪽의 끝부분이면 알려요. 그 밖의 안 쓰는 그림은 그냥 둬요 (검수 10)
+    const parts = (path: string) => `/${path.replace(/\\/g, '/').replace(/^(\.\/)+/, '')}`.toLowerCase();
+    for (const name of Object.keys(images)) if (!used.has(name) && images[name] !== undefined) { const a = parts(name), near = [...missing].find(file => { const b = parts(file); return a.endsWith(b) || b.endsWith(a); }); if (near !== undefined) throw new Error(`images의 이름 "${name}"은(는) 물체가 부르는 "${near}"과(와) 달라요. 이름은 물체 정보의 file과 똑같이 적어 주세요`); }
     return w;
   }
 
   /** 물체를 넣거나, 같은 id가 있으면 바꿔요. 투명도 배열을 넣은 뒤에 그 자리에서 고쳤으면 다시 put 해야 반영돼요 */
   put(o: WorldObject): this {
-    if (o.image !== undefined) { checkAlpha(`물체 "${o.id}"`, o.image); numbers(o.id, 'image.anchor', o.image.anchor, 2); }
+    if (o.image !== undefined && o.image !== null) { checkAlpha(`물체 "${o.id}"`, o.image); numbers(o.id, 'image.anchor', o.image.anchor, 2); }
     if (!o.boxes?.length) throw new Error(`물체 "${o.id}"에 boxes가 없어요`); numbers(o.id, 'at', o.at, 3); o.boxes.forEach((b, i) => { numbers(o.id, `boxes[${i}].from`, b.from, 3); numbers(o.id, `boxes[${i}].size`, b.size, 3); if (!(b.size[0] > 0 && b.size[1] > 0 && b.size[2] >= 0)) throw new Error(`물체 "${o.id}"의 boxes[${i}].size는 가로와 세로가 0보다 크고 높이가 0 이상이어야 해요 (지금 ${b.size})`); });
     this.remove(o.id);
     const e: Entry = { o: { ...o, at: [...o.at] }, boxes: [], around: { lo: [0, 0, 0], hi: [0, 0, 0] }, screen: [0, 0, 0, 0], key: 0, front: new Set(), back: new Set(), dirty: true };
