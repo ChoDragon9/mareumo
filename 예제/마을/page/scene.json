@@ -1,0 +1,27 @@
+{
+  "view": "diamond",
+  "tile": [256, 128],
+  "map": {"size": [12, 12]},
+  "walker": {"size": [0.5, 0.5, 1.25]},
+  "start": [6.5, 9.5],
+  "targets": [
+    {"id": "문 앞", "at": [5.5, 4.4]},
+    {"id": "담 너머", "at": [10.5, 6]},
+    {"id": "집 뒤", "at": [2.2, 2.2]}
+  ],
+  "hiders": "fade",
+  "floor": {"file": "img/floor.png", "cover": 5},
+  "props": "props.json",
+  "objects": [
+    {"id": "집", "prop": "house", "at": [3, 3, 0]},
+    {"id": "담1", "prop": "wall", "at": [8, 1, 0]},
+    {"id": "담2", "prop": "wall", "at": [8, 4, 0]},
+    {"id": "담3", "prop": "wall", "at": [8, 8.5, 0]},
+    {"id": "상자1", "prop": "crate", "at": [5.6, 7.2, 0]},
+    {"id": "상자2", "prop": "crate", "at": [1.5, 8, 0]},
+    {"id": "상자3", "prop": "crate", "at": [2.5, 8, 0]},
+    {"id": "상자4", "prop": "crate", "at": [2, 8, 1]},
+    {"id": "상자5", "prop": "crate", "at": [10, 3, 0]},
+    {"id": "상자6", "prop": "crate", "at": [6.2, 1.2, 0]}
+  ]
+}

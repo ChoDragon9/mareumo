@@ -26,9 +26,11 @@ node bin/mareumo.js order 예제/방.json --out 결과
 | 받은 그림의 각도가 격자와 맞는지 재기 | `mareumo look 그림.png --tile 64x32 --out 폴더` |
 | 각도가 틀린 그림 고치기 | `mareumo look 그림.png --fix 고친폴더` |
 | 배경을 빼고 칸에 맞게 줄여 게임용 그림 만들기 | `mareumo look 그림.png --sprite 폴더 --footprint 2x3x1.5 --save props.json` |
-| AI에게 그림을 부탁할 때 줄 밑그림 만들기 | `mareumo guide --footprint 2x3x1.5 --out 폴더` |
+| 사람, 나무, 통처럼 세워 두는 그림을 게임용 그림으로 만들기 | `mareumo look 사람.png --kind figure --sprite 폴더 --footprint 0.5x0.5x1.5 --save props.json` |
+| AI에게 그림을 부탁할 때 줄 밑그림 만들기 | `mareumo guide --footprint 2x3x1.5 --walker 0.5x0.5x1.5 --out 폴더` |
 | 바닥 타일의 틈과 튀는 이음새 찾기 | `mareumo floor 타일.png --tile 64x32 --out 폴더` |
 | 네모 무늬로 꼭 맞는 마름모 타일 만들기 | `mareumo floor 무늬.png --from square --tile 64x32 --out 폴더` |
+| 무늬의 이음새와 구석의 표시를 손보고, 한 장이 여러 칸을 덮는 큰 타일 만들기 | `mareumo floor 무늬.png --from square --cover 4 --mend --out 폴더` |
 | Tiled 지도의 순서를 고쳐 새 지도로 저장하기 | `mareumo order 지도.tmj --out 폴더` |
 | 게임에 넣을 파일 꺼내기 | `mareumo game --out 폴더` |
 
@@ -41,6 +43,9 @@ node bin/mareumo.js order 예제/방.json --out 결과
 - 불합격은 정의상 틀렸거나 출처가 있는 수치를 넘었을 때만 나와요.
 - 확인 필요는 사람이 한 번 봐야 하는 것이에요.
 - 받은 파일은 덮어쓰지 않아요.
+- 같은 그림은 바닥 한 칸의 크기(`--tile`)를 바꿔도 판정이 같아요. 판정은 받은 그림에서 잰 값으로 내요.
+
+실제 AI 그림 다섯 장으로 처음부터 끝까지 만든 장면이 [예제/마을](예제/마을/README.md)에 있어요.
 
 ## 장면 파일
 
@@ -53,6 +58,8 @@ node bin/mareumo.js order 예제/방.json --out 결과
   "walker": { "size": [0.5, 0.5, 1.5] },
   "start": [2.5, 2.5],
   "targets": [{ "id": "보물", "at": [15.5, 4.5] }],
+  "hiders": "fade",
+  "floor": { "file": "풀.png", "cover": 4 },
   "props": "props.json",
   "objects": [
     { "id": "집", "prop": "house", "at": [3, 2, 0] },
@@ -65,6 +72,8 @@ node bin/mareumo.js order 예제/방.json --out 결과
 - `sprite`는 `{ "file": "집.png", "anchor": [96, 140] }`이에요. `anchor`는 상자 전체의 앞 꼭짓점(화면에서 가장 아래에 닿는 점)이 그림의 몇 번째 픽셀인지예요. `look`이 재 줘요.
 - `solid: false`면 지나갈 수 있어요. 높이가 0인 물체(러그, 핏자국)는 안 적어도 안 막아요.
 - `map`, `start`, `targets`는 `map` 명령에만 필요해요.
+- `hiders`가 `"fade"`면 게임이 주인공을 가리는 물체를 흐리게 그린다는 뜻이에요. `map`이 가려지는 자리를 확인 필요로 세지 않아요. 흐리게 그리는 것은 게임이 해야 해요.
+- `floor`는 게임이 바닥을 깔 때 읽는 항목이에요. `cover`는 타일 한 장이 덮는 칸 수(`floor --cover`로 만든 값)예요. 검사에는 쓰지 않아요.
 
 Tiled 지도는 물체나 타일의 속성에 `footprint` "2x3x1.5"와 `anchor` "96,140"을 적으면 읽어요.
 
@@ -73,9 +82,11 @@ Tiled 지도는 물체나 타일의 속성에 `footprint` "2x3x1.5"와 `anchor` 
 `game/mareumo-game.mjs` 파일 하나만 복사하면 돼요. 화면은 그리지 않고 숫자만 돌려줘서 Phaser 같은 엔진에 붙일 수 있어요.
 
 ```js
-import { World, walkDirection } from './mareumo-game.mjs';
+import { World, walkDirection, floorSpots } from './mareumo-game.mjs';
 
-const world = World.from(장면, 물체정보);            // 검사한 JSON을 그대로 읽어요
+// 검사한 JSON을 그대로 읽어요. 그림의 투명도를 함께 주면 가림과 고르기를 상자가 아니라 그림의 점으로 재요
+const world = World.from(장면, 물체정보, { images: { '집.png': { width, height, alpha } } });
+for (const { x, y } of floorSpots(world.grid, 장면.map.size, 장면.floor.cover)) 바닥에그리기(x, y);  // 타일 그림의 왼쪽 위
 world.put({ id: 'hero', at: [2.25, 2.25, 0], anchor: [24, 60],
   boxes: [{ from: [0, 0, 0], size: [0.5, 0.5, 1.5] }] });
 
@@ -93,7 +104,9 @@ for (const { id } of world.hiders('hero').by) sprites[id].setAlpha(0.4);  // 주
 ## 못 하는 것
 
 - 네모 타일 시점의 그림 각도는 못 재요. 순서와 지도 검사는 돼요.
-- 나무, 통, 사람처럼 바닥이 둥근 그림은 각도를 잴 수 없어서 "판정 못 함"이라고 해요.
+- 나무, 통, 사람처럼 바닥이 둥근 그림은 각도를 잴 수 없어요. `--kind figure`로 게임용 그림은 만들지만, 발이 닿은 자리는 어림이라 `--feet`로 적어 주기 전에는 "확인 필요"예요. 그림이 한 방향뿐이면 다른 방향은 만들어 주지 않아요.
+- `floor --mend`는 풀, 흙, 돌처럼 고른 무늬를 위한 것이에요. 벽돌처럼 줄이 있는 무늬는 줄이 겹쳐 보일 수 있어요.
 - 계단과 여러 층을 걸어 오르는 지도는 검사하지 않아요. 바닥 그림자도 만들지 않아요.
 - Tiled의 엇갈린 지도, 육각 지도, 무한 지도와, 돌리거나 뒤집거나 크기를 바꾼 물체는 읽지 않아요. 무엇을 안 읽었는지 적어요.
-- 실제 브라우저와 휴대폰에서의 빠르기, 진짜 AI 쿼터뷰 그림에서의 정확도는 아직 확인하지 못했어요.
+- 실제 브라우저와 휴대폰에서의 빠르기는 아직 재지 못했어요. 진짜 AI 그림은 한 벌(Gemini가 그린 집, 벽, 상자, 풀, 사람 다섯 장)에서만 확인했어요. 다른 그림체나 다른 AI의 그림에서는 다를 수 있어요.
+- `guide --walker`의 키 막대를 AI가 보고 문과 창의 크기를 맞춰 주는지는 아직 확인하지 못했어요.
