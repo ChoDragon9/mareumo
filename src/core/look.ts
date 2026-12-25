@@ -174,7 +174,7 @@ function stripShadow(img: Pixels, mask: Mask, background: 'transparent' | 'remov
   const { width: w, height: h, data } = img, on = new Uint8Array(mask.on), corner = rimColor(img), light = Math.max(...corner), neutral = background === 'removed' && light - Math.min(...corner) < 40;
   const like = (i: number): boolean => {
     if (background === 'transparent') return data[i * 4 + 3] < SOLID;
-    const r = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) / light; return r > 0.2 && r < 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - corner[k] * r) <= tolerance + (neutral ? 0 : 30 * (1 - r)));
+    const r = Math.max(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]) / light; return r > 0.2 && r < 1 && [0, 1, 2].every(k => Math.abs(data[i * 4 + k] - corner[k] * r) <= tolerance + (neutral ? 0 : 12 * (1 - r)));
   };
   // 물체 바깥에서 이어진 것만 빼요. 물체 안의 반투명한 점이나 어두운 점은 그대로 둬요
   const stack: number[] = []; for (let i = 0; i < w * h; i++) if (on[i] && like(i)) { const x = i % w; if (!x || x === w - 1 || i < w || i >= w * (h - 1) || !mask.on[i - 1] || !mask.on[i + 1] || !mask.on[i - w] || !mask.on[i + w]) { on[i] = 0; stack.push(i); } }

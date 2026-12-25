@@ -1,3 +1,4 @@
+import { floorCommand } from './commands/floor.ts';
 import { gameCommand } from './commands/game.ts';
 import { guideCommand } from './commands/guide.ts';
 import { lookCommand } from './commands/look.ts';
@@ -19,6 +20,8 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
       받은 그림이 바닥 격자의 각도에 맞는지 재고, 기준점과 칸 수를 알려요. --fix는 고칠 수 있는 그림을 고쳐 저장하고,
       --save는 잰 값을 장면에서 불러 쓸 수 있게 저장해요
       --sprite는 배경을 빼고, 준 칸 수에 맞게 줄이고, 여백을 자른 게임용 그림을 만들어요
+  mareumo floor <타일.png> [--tile 64x32] [--view diamond|square] [--from square] [--out 폴더]
+      바닥 타일을 깔아 보고 틈과 튀는 이음새를 찾아요. --from square는 네모 무늬로 꼭 맞는 마름모 타일을 만들어요
   mareumo guide --footprint 2x3x1.5 [--tile 64x32] --out 폴더
       그림을 받기 전에 AI에게 함께 줄 밑그림과 요청 문장을 만들어요
   mareumo game --out 폴더
@@ -35,6 +38,7 @@ const COMMANDS: Record<string, { run: Command; needs: string; options: string[];
   order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일', options: [] },
   look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes'], many: true },
   map: { run: ([f], o) => mapCommand(f, o), needs: '장면 파일', options: [] },
+  floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from'] },
   guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile'] },
   game: { run: (_, o) => gameCommand(o), needs: '', options: [] },
 };
