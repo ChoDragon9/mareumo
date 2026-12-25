@@ -1,7 +1,8 @@
+import { join } from 'node:path';
 import { floorCommand } from './commands/floor.ts';
 import { gameCommand } from './commands/game.ts';
 import { guideCommand } from './commands/guide.ts';
-import { lookCommand } from './commands/look.ts';
+import { lookCommand, real } from './commands/look.ts';
 import { mapCommand } from './commands/map.ts';
 import { orderCommand } from './commands/order.ts';
 import { TooBig } from './core/order-check.ts';
@@ -43,9 +44,27 @@ const COMMANDS: Record<string, { run: Command; needs: string; options: string[];
   game: { run: (_, o) => gameCommand(o), needs: '', options: [] },
 };
 
+/** 명령 이름을 주면 그 명령의 설명과 입력 적는 법만, 아니면 전체를 보여 줘요 */
+function helpFor(name?: string): string {
+  if (!name || !Object.hasOwn(COMMANDS, name)) return HELP; const [, body] = HELP.split('쓰는 법\n'), block = body.split(/\n(?=  mareumo |\n)/).find(b => b.trimStart().startsWith(`mareumo ${name}`))!, tail = HELP.slice(HELP.indexOf('모든 명령에 쓰는 것'));
+  return [block, ...(name === 'order' || name === 'map' ? ['', SCENE_HELP] : []), '', tail].join('\n');
+}
+const SCENE_HELP = `장면 파일 (위치와 크기의 단위는 픽셀이 아니라 바닥 칸이에요)
+  { "tile": [64, 32],
+    "map": { "size": [20, 20] }, "walker": { "size": [0.5, 0.5, 1.5] },
+    "start": [2.5, 2.5], "targets": [{ "id": "상자", "at": [15.5, 4.5] }],
+    "objects": [{ "id": "집", "at": [3, 2, 0],
+      "boxes": [{ "from": [0, 0, 0], "size": [2, 3, 1.5] }],
+      "sprite": { "file": "집.png", "anchor": [96, 140] } }] }
+  map, start, targets는 map 명령에만 필요해요. sprite가 없으면 상자를 색칠해서 그려요
+
+Tiled 지도 (.tmj)
+  물체나 타일의 속성에 footprint "2x3x1.5"와 anchor "96,140"을 적어요. 지도 속성 walker는 "0.5x0.5x1.5",
+  시작은 이름이 start인 점, 목표는 종류가 target인 점이에요`;
+
 export function main(argv: string[], print: (s: string) => void = s => console.log(s)): number {
   const files: string[] = [], opts = new Map<string, string>(); let json = false;
-  if (!argv.length || argv.includes('--help') || argv.includes('-h')) { print(HELP); return argv.length ? 0 : 3; }
+  if (!argv.length || argv.includes('--help') || argv.includes('-h')) { print(helpFor(argv[0])); return argv.length ? 0 : 3; }
   const [name, ...rest] = argv, cmd = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
   const fail = (problems: string[]) => {
     if (json) print(JSON.stringify({ tool: `mareumo ${name}`, verdict: '입력 오류', problems }, null, 2));
@@ -67,6 +86,8 @@ export function main(argv: string[], print: (s: string) => void = s => console.l
   if (!cmd.needs && files.length) return fail([`${name} 명령은 파일을 받지 않아요 (지금 ${files.join(', ')})`]);
   if (cmd.needs && (!files.length || (files.length > 1 && !cmd.many))) return fail([files.length ? `${cmd.needs}은(는) 하나만 적어 주세요 (지금 ${files.length}개)` : `${cmd.needs}을(를) 적어 주세요`]);
   try {
+    // 결과 파일이 받은 파일과 같은 자리면 아무것도 쓰기 전에 멈춰요
+    const target = opts.get('out'), clash = target === undefined ? undefined : files.find(f => ['json', 'png'].some(e => real(f) === real(join(target, `${name}.${e}`)))); if (clash) throw new InputError([`--out 폴더에 저장하면 받은 파일 ${clash}을(를) 덮어써요. 다른 폴더를 적어 주세요`]);
     const r = cmd.run(files, opts.get('out') ?? null, Object.fromEntries(opts));
     if (json) print(JSON.stringify(r.json, null, 2));
     else print([...r.text, ...(r.files.length ? ['', `저장한 파일: ${r.files.join(', ')}`] : [])].join('\n'));

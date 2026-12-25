@@ -1,15 +1,96 @@
 # mareumo
 
-탑다운 쿼터뷰 2D 게임을 만들 때 쓰는 툴이에요. 이름은 바닥 타일의 모양인 마름모에서 왔어요.
+탑다운 쿼터뷰(마름모 타일) 2D 게임에 넣을 그림과 지도가 맞는지 재고, 틀린 곳과 고칠 방법을 알려 주는 명령줄 툴이에요. 사람은 PNG를, 비서는 JSON과 종료 코드를 보면 돼요.
 
-**지금 만드는 중이에요.** 어떤 기능을 어떤 기준으로 만들지 정한 뒤에 코드를 넣고 있어요. 되는 것과 안 되는 것은 기능이 들어올 때마다 이 문서에 적어요.
+![방 하나를 order로 돌린 결과](예제/방_순서.png)
 
-## 정해 둔 것
+왼쪽이 올바른 순서, 가운데가 엔진 기본 정렬(빨강이 틀린 곳), 오른쪽이 아치문을 두 장으로 자른 뒤예요.
 
-- 명령줄에서 `mareumo` 명령으로 돌려요. AI 비서가 돌리기 쉬운 것이 먼저예요.
-- 결과는 데이터(JSON)로 내고, 사람이 봐야 하는 것은 그림(PNG)으로도 내요.
-- 마름모 타일(2:1 쿼터뷰)을 기본으로 봐요.
-- Node.js로 돌고, 다른 패키지를 되도록 쓰지 않아요.
-- 캐릭터 그림 같은 개인 자료는 저장소에 넣지 않아요. 시험 그림은 코드로 그려요.
+## 시작하기
 
-코드를 고치는 규칙은 [CLAUDE.md](CLAUDE.md)에 있어요.
+Node 22.6 이상이 필요해요. 설치할 패키지는 없어요.
+
+```sh
+git clone <이 저장소> && cd mareumo
+npm test
+node bin/mareumo.js --help
+node bin/mareumo.js order 예제/방.json --out 결과
+```
+
+## 명령
+
+| 하고 싶은 일 | 명령 |
+| :--- | :--- |
+| 물체를 어떤 순서로 그릴지 풀기, 못 푸는 배치와 자를 곳 찾기 | `mareumo order 장면.json --out 폴더` |
+| 못 가는 곳, 사람이 끼는 틈, 가려지는 자리 찾기 | `mareumo map 장면.json --out 폴더` |
+| 받은 그림의 각도가 격자와 맞는지 재기 | `mareumo look 그림.png --tile 64x32 --out 폴더` |
+| 각도가 틀린 그림 고치기 | `mareumo look 그림.png --fix 고친폴더` |
+| 배경을 빼고 칸에 맞게 줄여 게임용 그림 만들기 | `mareumo look 그림.png --sprite 폴더 --footprint 2x3x1.5 --save props.json` |
+| AI에게 그림을 부탁할 때 줄 밑그림 만들기 | `mareumo guide --footprint 2x3x1.5 --out 폴더` |
+| 바닥 타일의 틈과 튀는 이음새 찾기 | `mareumo floor 타일.png --tile 64x32 --out 폴더` |
+| 네모 무늬로 꼭 맞는 마름모 타일 만들기 | `mareumo floor 무늬.png --from square --tile 64x32 --out 폴더` |
+| Tiled 지도의 순서를 고쳐 새 지도로 저장하기 | `mareumo order 지도.tmj --out 폴더` |
+| 게임에 넣을 파일 꺼내기 | `mareumo game --out 폴더` |
+
+모든 명령에 `--json`을 붙이면 글 대신 JSON을 찍어요. 명령마다 자세한 말은 `mareumo 명령 --help`에 있어요.
+
+**종료 코드:** 합격 0, 불합격 1, 확인 필요 2, 입력 오류나 판정 못 함 3.
+
+- 불합격은 정의상 틀렸거나 출처가 있는 수치를 넘었을 때만 나와요.
+- 확인 필요는 사람이 한 번 봐야 하는 것이에요.
+- 받은 파일은 덮어쓰지 않아요.
+
+## 장면 파일
+
+위치와 크기의 단위는 픽셀이 아니라 **바닥 칸**이에요.
+
+```json
+{
+  "tile": [64, 32],
+  "map": { "size": [20, 20] },
+  "walker": { "size": [0.5, 0.5, 1.5] },
+  "start": [2.5, 2.5],
+  "targets": [{ "id": "보물", "at": [15.5, 4.5] }],
+  "props": "props.json",
+  "objects": [
+    { "id": "집", "prop": "house", "at": [3, 2, 0] },
+    { "id": "담", "at": [0, 6, 0], "boxes": [{ "from": [0, 0, 0], "size": [5, 0.3, 1] }] }
+  ]
+}
+```
+
+- `boxes`는 물체가 차지하는 자리예요. ㄱ자 벽처럼 꺾인 물체는 상자를 여러 개 적어요.
+- `sprite`는 `{ "file": "집.png", "anchor": [96, 140] }`이에요. `anchor`는 상자 전체의 앞 꼭짓점(화면에서 가장 아래에 닿는 점)이 그림의 몇 번째 픽셀인지예요. `look`이 재 줘요.
+- `solid: false`면 지나갈 수 있어요. 높이가 0인 물체(러그, 핏자국)는 안 적어도 안 막아요.
+- `map`, `start`, `targets`는 `map` 명령에만 필요해요.
+
+Tiled 지도는 물체나 타일의 속성에 `footprint` "2x3x1.5"와 `anchor` "96,140"을 적으면 읽어요.
+
+## 게임에 넣기
+
+`game/mareumo-game.mjs` 파일 하나만 복사하면 돼요. 화면은 그리지 않고 숫자만 돌려줘서 Phaser 같은 엔진에 붙일 수 있어요.
+
+```js
+import { World, walkDirection } from './mareumo-game.mjs';
+
+const world = World.from(장면, 물체정보);            // 검사한 JSON을 그대로 읽어요
+world.put({ id: 'hero', at: [2.25, 2.25, 0], anchor: [24, 60],
+  boxes: [{ from: [0, 0, 0], size: [0.5, 0.5, 1.5] }] });
+
+// 매 화면마다
+const [dx, dy] = walkDirection('diamond', keyX, keyY);  // 방향키 → 바닥 방향
+world.walk('hero', dx * speed * dt, dy * speed * dt);   // 벽에 막히고 미끄러져요
+world.order().order.forEach((id, i) => {
+  const { x, y } = world.drawAt(id);                    // 그림의 왼쪽 위
+  sprites[id].setOrigin(0, 0).setPosition(x, y).setDepth(i);
+});
+for (const { id } of world.hiders('hero').by) sprites[id].setAlpha(0.4);  // 주인공을 가리는 것
+```
+
+## 못 하는 것
+
+- 네모 타일 시점의 그림 각도는 못 재요. 순서와 지도 검사는 돼요.
+- 나무, 통, 사람처럼 바닥이 둥근 그림은 각도를 잴 수 없어서 "판정 못 함"이라고 해요.
+- 계단과 여러 층을 걸어 오르는 지도는 검사하지 않아요. 바닥 그림자도 만들지 않아요.
+- Tiled의 엇갈린 지도, 육각 지도, 무한 지도와, 돌리거나 뒤집거나 크기를 바꾼 물체는 읽지 않아요. 무엇을 안 읽었는지 적어요.
+- 실제 브라우저와 휴대폰에서의 빠르기, 진짜 AI 쿼터뷰 그림에서의 정확도는 아직 확인하지 못했어요.
