@@ -128,3 +128,10 @@ test('P41 검수8 배경색 그대로인 옅은 점은 지우고, 물체색인 �
   const made: Sprite = { image: { width: w, height: w, data }, anchor: [10, 14], scale: 1, uneven: 0, dropped: [], holes: { spots: [], emptied: false }, backgroundError: 0, leftover: [], cleared: 0, cells: [1, 1] };
   const out = trim(made, [0, 250, 10]); assert.equal(out.cleared, 1); assert.equal(out.image.width, 14, '왼쪽의 배경색 점이 빠지면 폭이 5부터 18까지예요'); assert.deepEqual(out.anchor, [5, 9]);
 });
+
+test('P35, 다10 명령 전체: 칸 수가 틀려도 합격이고 알림이 나와요. 줄인 그림의 바닥선이 달라졌다는 검사는 판정을 바꿔요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notice-')), box = join(dir, 'box.png'); writePng(box, fake(boxFaces(0, 0, 0, 1, 1, 1), {}).img);
+  const wrong = lookCommand([box], null, { tile: '64x32', sprite: join(dir, 'a'), footprint: '2x3x1', save: join(dir, 'a', 'props.json') }); assert.equal(wrong.verdict, '합격', wrong.text.join('\n')); assert.match(wrong.text.join('\n'), /알림: .*2×3칸이라고/); assert.ok((wrong.json as any).images[0].sprite.notices.some((n: string) => /2×3칸이라고/.test(n))); assert.equal((wrong.json as any).verdict, '합격');
+  // 줄이기가 바닥선을 망가뜨리는 그림은 일부러 만들지 못해서, 검사 결과를 바꿔 넣어 명령이 판정에 쓰는지 봐요
+  const bent = lookCommand([box], null, { tile: '64x32', sprite: join(dir, 'b'), footprint: '1x1x1' }, (...a) => ({ ...spriteOne(...a), check: '줄인 그림의 바닥선이 원본과 달라졌어요 (시험)' })); assert.equal(bent.verdict, '확인 필요'); assert.match(bent.text[0], /바닥선이 원본과 달라졌어요/);
+});

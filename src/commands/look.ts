@@ -14,7 +14,8 @@ import { list, type Outcome, type Verdict } from '../report.ts';
 
 export interface LookOptions { tile?: string; scene?: string; kind?: string; view?: string; fix?: string; save?: string; sprite?: string; footprint?: string; holes?: string; feet?: string }
 
-export function lookCommand(files: string[], out: string | null, o: LookOptions): Outcome {
+/** make는 시험에서 줄인 그림의 검사 결과를 바꿔 넣을 때만 써요. 줄이기가 바닥선을 망가뜨리는 그림은 일부러 만들 수 없어서예요 */
+export function lookCommand(files: string[], out: string | null, o: LookOptions, make: typeof spriteOne = spriteOne): Outcome {
   let W = 64, H = 32, zPx = 0, view = o.view ?? 'diamond', assumed = false; const bad: string[] = [];
   if (o.scene) { const s = loadScene(o.scene).grid; W = s.W; H = s.H; zPx = s.zPx; view = o.view ?? s.view; }
   else if (o.tile) { const m = /^(\d+(?:\.\d+)?)[x×,](\d+(?:\.\d+)?)$/i.exec(o.tile); if (m && +m[1] > 0 && +m[2] > 0) { W = +m[1]; H = +m[2]; } else bad.push(`--tile은 64x32처럼 적어 주세요 (지금 "${o.tile}")`); } else assumed = true;
@@ -43,7 +44,7 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions)
   if (o.fix) for (const [i, { file, image, r }] of results.entries()) { const f = fixOne(image, r, W, H, (o.kind as 'object' | 'floor') ?? 'object'); if (!f) continue; let saved: string | null = null; if (f.image) { saved = join(o.fix, `${named[i]}.png`); writePng(saved, f.image); written.push(saved); } fixes.set(file, { saved, note: f.note }); }
 
   const sprites = new Map<string, SpriteMade>();
-  if (o.sprite && foot) { refuseSource(o.sprite, files, named, '--sprite'); for (const [i, { file, image, r }] of results.entries()) { const f = fixes.get(file), use = f?.saved ? readPng(f.saved) : image, m = spriteOne(use, f?.saved ? lookAt(use, W, H, 'object', zPx) : r, foot, W, H, zPx, o.holes as 'empty' | 'keep' | undefined); if (m.sprite) { m.saved = join(o.sprite, `${named[i]}.png`); writePng(m.saved, m.sprite.image); written.push(m.saved); if (m.check && results[i].r.verdict === '합격') { results[i].r.verdict = '확인 필요'; results[i].r.reason = m.check; } } sprites.set(file, m); } }
+  if (o.sprite && foot) { refuseSource(o.sprite, files, named, '--sprite'); for (const [i, { file, image, r }] of results.entries()) { const f = fixes.get(file), use = f?.saved ? readPng(f.saved) : image, m = make(use, f?.saved ? lookAt(use, W, H, 'object', zPx) : r, foot, W, H, zPx, o.holes as 'empty' | 'keep' | undefined); if (m.sprite) { m.saved = join(o.sprite, `${named[i]}.png`); writePng(m.saved, m.sprite.image); written.push(m.saved); if (m.check && results[i].r.verdict === '합격') { results[i].r.verdict = '확인 필요'; results[i].r.reason = m.check; } } sprites.set(file, m); } }
 
   // 머리글의 판정을 정하기 전에 저장해요. 물체 정보의 상자가 새 그림과 다르면 확인 필요예요 (검수 2)
   const said = o.save ? saveProps(o.save, results.map(({ file, r }, i) => { const f = fixes.get(file), name = named[i], m = sprites.get(file); if (m?.saved) return { name, file: m.saved, r: m.again!, size: [foot![0], foot![1], m.height!.saved], fresh: true }; return f?.saved ? { name, file: f.saved, r: lookAt(readPng(f.saved), W, H, (o.kind as 'object' | 'floor') ?? 'object', zPx), fresh: true } : { name, file, r }; }), zPx) : null;
