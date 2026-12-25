@@ -40,3 +40,7 @@ test('다10 물체 속의 구멍: 진한 배경색이면 비우고 흰색이면 
   const clearAt = (m: any) => { const im = m.sprite.image, x = Math.round(m.sprite.anchor[0] + (p[0] - s.at([2, 1, 0])[0]) * m.sprite.scale), y = Math.round(m.sprite.anchor[1] + (p[1] - s.at([2, 1, 0])[1]) * m.sprite.scale); return im.data[(y * im.width + x) * 4 + 3] === 0; };
   for (const [bg, holes, empty] of [[GREEN, undefined, true], [[255, 255, 255], undefined, false], [GREEN, 'keep', false], [[255, 255, 255], 'empty', true]] as const) { const img = hole([...bg]), r = lookAt(img, 64, 32), m = spriteOne(img, r, [2, 1, 2], 64, 32, Z, holes); assert.equal(m.sprite!.holes.spots.length, 1); assert.equal(m.sprite!.holes.emptied, empty); assert.equal(clearAt(m), empty, `${bg} ${holes}`); assert.ok(m.notes.some(n => n.includes('--holes'))); }
 });
+test('다10 배경과 거의 같은 색인 위쪽이 지워지면 합격이라고 하지 않아요 (검수 P31)', () => {
+  const near = GREEN.map((v, k) => Math.max(0, v - [0, 6, 0][k])), faces = [...boxFaces(0, 0, 0, 3, 3, 1.2, [200, 150, 90]), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, near).slice(0, 1), ...boxFaces(0, 0, 1.2, 3, 3, 2.1, [200, 150, 90]).slice(1, 3)], gone = shot(faces, { size: 100 }, { pad: 30 }), r = lookAt(over(gone.img, GREEN), 64, 32), m = spriteOne(over(gone.img, GREEN), r, [3, 3, 2.1], 64, 32, Z); assert.match(m.check ?? '', /지워졌을 수/);
+  const whole = shot(boxFaces(0, 0, 0, 3, 3, 2.1, [200, 150, 90]), { size: 100 }, { pad: 30 }), img = over(whole.img, GREEN); assert.equal(spriteOne(img, lookAt(img, 64, 32), [3, 3, 2.1], 64, 32, Z).check, undefined);
+});

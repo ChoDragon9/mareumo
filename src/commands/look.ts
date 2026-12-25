@@ -100,6 +100,8 @@ export function spriteOne(image: Image, r: LookResult, foot: number[], W: number
   else if (again.verdict === '불합격' || again.verdict === '확인 필요') check = `줄인 그림을 다시 재니 ${again.reason}`;
   // 변의 끝은 픽셀 단위로만 읽혀서 0.25px을 더 봐줘요
   else if (again.cells.some((c, k) => Math.abs(c - foot[k]) * W / 2 > 1.25)) check = `줄인 그림의 바닥이 ${again.cells.map(c => c.toFixed(2)).join('×')}칸으로, 준 크기와 1px 넘게 달라요`;
+  // 배경을 색으로 뺐을 때만: 준 높이로 셈한 키보다 많이 낮으면 배경과 비슷한 위쪽이 지워졌을 수 있어요 (10%는 임시, 검수 P31)
+  const tall = foot[2] ? (foot[0] + foot[1]) * H / 2 + foot[2] * zPx : 0; if (!check && r.background === 'removed' && s.anchor[1] < tall * 0.9) check = `만든 그림의 키가 ${s.anchor[1]}px로, 높이 ${foot[2]}칸이면 나와야 할 ${Math.round(tall)}px보다 낮아요. 배경과 비슷한 색인 위쪽이 지워졌을 수 있어요. 뾰족한 지붕이라 원래 낮은 거면 괜찮아요`;
   if (check) notes.push(`확인 필요: ${check}`); else notes.push(`다시 재니 ${again.left!.angle.toFixed(2)}도, ${again.right!.angle.toFixed(2)}도, 바닥 ${again.cells!.map(c => c.toFixed(2)).join('×')}칸이에요`);
   if (s.dropped.length) notes.push(`물체에서 떨어져 있고 상자 밖인 조각 ${s.dropped.length}개를 뺐어요: ${s.dropped.slice(0, 3).map(d => `(${d.at[0]}, ${d.at[1]})의 ${d.at[2]}×${d.at[3]}px`).join(', ')}${s.dropped.length > 3 ? ' 등' : ''}`);
   if (s.holes.spots.length) notes.push(`물체 속에 배경과 같은 색인 자리가 ${s.holes.spots.length}곳 있어서 ${s.holes.emptied ? '비웠어요' : '그대로 뒀어요'}: ${s.holes.spots.slice(0, 3).map(d => `(${d.at[0]}, ${d.at[1]})의 ${d.at[2]}×${d.at[3]}px`).join(', ')}${s.holes.spots.length > 3 ? ' 등' : ''}. ${s.holes.emptied ? '원래 그 색으로 칠한 곳이면 --holes keep을' : '뚫린 곳이면 --holes empty를'} 적어 주세요`);

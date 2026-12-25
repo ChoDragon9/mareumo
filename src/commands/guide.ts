@@ -31,7 +31,7 @@ export function guideCommand(out: string | null, o: { footprint?: string; tile?:
   const big: [number, number] = [ax - L.x + pad, ay - L.y + pad], small: [number, number] = big.map(v => +(v / scale).toFixed(2)) as [number, number];
   const theta = slopeOf(W, H) * 180 / Math.PI, pitch = pitchOf(W, H) * 180 / Math.PI, r = lookAt(img, g.W, g.H);
   const ok = r.verdict === '합격' && !!r.cells && Math.abs(r.cells[0] - w) < 0.05 && Math.abs(r.cells[1] - d) < 0.05 && Math.hypot(r.anchor![0] - big[0], r.anchor![1] - big[1]) < 2 * scale;
-  const ask = `붙인 밑그림의 상자 안에 [그릴 물체]를 그려 주세요. 물체의 바닥은 상자의 바닥선에 정확히 맞추고, 상자 밖으로 나가지 않게 해 주세요. 원근 없이 평행하게 그리고(카메라 ${pitch.toFixed(0)}도 위, 바닥선 ${theta.toFixed(1)}도), 세로 모서리는 똑바로 세워 주세요. 빛은 왼쪽 위에서 와요. 상자의 선은 지우고, 배경은 밑그림의 초록색 한 가지로 그대로 두고, 바닥 그림자는 그리지 말아 주세요.`;
+  const ask = `붙인 밑그림의 상자 안에 [그릴 물체]를 그려 주세요. 물체의 바닥은 상자의 바닥선에 정확히 맞추고, 상자 밖으로 나가지 않게 해 주세요. 원근 없이 평행하게 그리고(카메라 ${pitch.toFixed(0)}도 위, 바닥선 ${theta.toFixed(1)}도), 세로 모서리는 똑바로 세워 주세요. 빛은 왼쪽 위에서 와요. 상자의 선은 지우고, 배경은 밑그림의 초록색 한 가지로 그대로 두고(그릴 물체가 초록색이면 배경 전체를 자홍색 한 가지로 바꾸고), 바닥 그림자는 그리지 말아 주세요.`;
   mkdirSync(out, { recursive: true }); const png = join(out, 'guide.png'), jsonFile = join(out, 'guide.json');
   writePng(png, img); const json = { tool: 'mareumo guide', verdict: ok ? '합격' : '판정 못 함', tile: [W, H], footprint: size, image: { file: 'guide.png', scale, anchor: big }, afterShrink: { by: 1 / scale, anchor: small }, measured: { angles: r.left && r.right ? [r.left.angle, r.right.angle] : null, cells: r.cells ?? null, height: r.height ? r.height / g.zPx : null, anchor: r.anchor ?? null }, request: ask };
   writeFileSync(jsonFile, JSON.stringify(json, null, 2));
