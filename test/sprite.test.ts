@@ -20,7 +20,7 @@ test('다10 초록 배경과 별 표시: 배경과 별이 빠지고, 칸 수와 
   for (const [faces, foot] of [[houseFaces(2, 3, 1.3), [2, 3, 2.3]], [boxFaces(0, 0, 0, 1, 1, 1), [1, 1, 1]], [boxFaces(0, 0, 0, 4, 1, 1.5, [235, 235, 230]), [4, 1, 1.5]]] as const) {
     const f = fake(faces, {}), { r, m } = make(f, [...foot]); assert.equal(r.verdict, '합격', r.reason); const s = m.sprite!; assert.equal(m.check, undefined); assert.equal(s.dropped.length, 1, '별 하나만 빠져야 해요'); assert.ok(s.dropped[0].at[0] > f.img.width - 60 && s.dropped[0].at[1] > f.img.height - 60);
     const again = lookAt(s.image, 64, 32, 'floor'); again.cells!.forEach((c, k) => assert.ok(Math.abs(c - foot[k]) * 32 <= 1.25, `${again.cells}`)); assert.ok(Math.hypot(again.anchor![0] - s.anchor[0], again.anchor![1] - s.anchor[1]) < 1.2, `${again.anchor} ${s.anchor}`); assert.ok(Number.isInteger(s.anchor[0]) && Number.isInteger(s.anchor[1]));
-    assert.ok(s.image.width <= (foot[0] + foot[1]) * 32 + 14, '여백을 잘라요'); assert.ok(s.backgroundError! < 3, `${s.backgroundError}`);
+    assert.ok(s.image.width <= (foot[0] + foot[1]) * 32 + 14, '여백을 잘라요'); assert.deepEqual(s.leftover, []); assert.ok(s.backgroundError! < 3, `${s.backgroundError}`);
     let green = 0, seen = 0; const d = s.image.data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 40) { seen++; if (d[i + 1] > Math.max(d[i], d[i + 2]) + 25) green++; } assert.ok(green < seen * 0.004, `초록이 남은 점 ${green}/${seen}`);
   }
 });

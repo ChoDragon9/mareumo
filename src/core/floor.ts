@@ -28,10 +28,10 @@ export function lay(img: Pixels, view: View, W: number, H: number, cells = 1): {
 }
 
 /** flat: 각도 검사에서 다른 격자의 납작한 타일로 나온 그림이면 true. 이때는 키가 커도 두꺼운 타일로 보지 않아요 */
-export function checkFloor(img: Pixels, view: View, W: number, H: number, flat = false): FloorReport {
+export function checkFloor(img: Pixels, view: View, W: number, H: number, flat = false, source?: Pixels): FloorReport {
   if (view === 'diamond' && (W % 2 || H % 2)) throw new RangeError('마름모 타일의 가로와 세로는 짝수여야 격자에 픽셀 단위로 놓여요');
   const one = lay(img, view, W, H), all = one.w * one.h; let holes = 0, thinnest = 255, twice = 0; for (let i = 0; i < all; i++) { const a = one.rgba[i * 4 + 3] * 255; if (a < 254.5) holes++; thinnest = Math.min(thinnest, Math.round(a)); if (one.count[i] > 1) twice += one.count[i] - 1; }
-  const thick = !flat && tallerThan(img, H + (view === 'diamond' ? 1 : 0)), seams = holes || view === 'diamond' && (W < 16 || H < 8) ? [] : seamsOf(img, view, W, H);
+  const thick = !flat && tallerThan(img, H + (view === 'diamond' ? 1 : 0)), seams = holes || view === 'diamond' && (W < 16 || H < 8) ? [] : source ? squareSeams(source) : seamsOf(img, view, W, H);
   return { verdict: holes ? '불합격' : seams.some(s => s.stands) ? '확인 필요' : '합격', thick, gap: { pixels: holes, percent: holes / all * 100, thinnest }, overlap: thick ? null : { pixels: twice, percent: twice / all * 100 }, seams };
 }
 
@@ -52,6 +52,15 @@ function seamsOf(img: Pixels, view: View, W: number, H: number): Seam[] {
     out.push({ side: view === 'diamond' ? (k ? '왼쪽 위와 오른쪽 아래를 잇는 이음새' : '왼쪽 아래와 오른쪽 위를 잇는 이음새') : k ? '위아래 이음새' : '좌우 이음새', seam: mean[0], worstInside: worst, insideMean: inside.reduce((a, b) => a + b, 0) / inside.length, stands: mean[0] > worst + 1e-9 });
   }
   return out;
+}
+
+/** 네모 무늬의 이음새. 마름모로 줄이면 고운 무늬의 이음새가 뭉개져서, 만들기 전의 원본에서 재요. 양 끝 줄의 차이를 안쪽의 이웃한 줄마다의 차이와 견줘요 */
+export function squareSeams(src: Pixels): Seam[] {
+  const { width: w, height: h, data } = src;
+  return ([0, 1] as const).map(k => {
+    const n = k ? h : w, m = k ? w : h, mean = new Float64Array(n); for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const p = (k ? i * w + j : j * w + i) * 4, q = (k ? ((i + 1) % n) * w + j : j * w + (i + 1) % n) * 4; mean[i] += (Math.abs(data[p] - data[q]) + Math.abs(data[p + 1] - data[q + 1]) + Math.abs(data[p + 2] - data[q + 2])) / 3 / m; }
+    const inside = [...mean.slice(0, n - 1)], worst = Math.max(0, ...inside); return { side: k ? '무늬의 위 끝과 아래 끝' : '무늬의 왼쪽 끝과 오른쪽 끝', seam: mean[n - 1], worstInside: worst, insideMean: inside.reduce((a, b) => a + b, 0) / Math.max(1, inside.length), stands: mean[n - 1] > worst + 1e-9 };
+  });
 }
 
 /** 픽셀의 가운데를 바닥으로 되돌렸을 때 한 칸 안에 드는지 (바4의 마름모 마스크) */

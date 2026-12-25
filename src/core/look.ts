@@ -40,6 +40,8 @@ export interface LookResult {
   oneSided?: boolean;
   /** 그림의 끝에 닿은 변 */
   touches: ('왼쪽' | '오른쪽' | '위' | '아래')[];
+  /** 그림이 잰 바닥보다 옆으로 튀어나온 비율 (10% 넘을 때만). 바닥에 닿는 곳이 여럿일 수 있어요 */
+  wider?: number;
   /** 네 변에 모두 닿아서 여백을 잘라 낸 그림으로 봤는가 */
   tight?: boolean;
   /** 마주 보는 변이 나란하지 않은 정도 (다5, 알림) */
@@ -217,6 +219,8 @@ function measure(img: Pixels, mask: Mask, background: LookResult['background'], 
   if (vl) res.leanLeft = vl.degrees; if (vr) res.leanRight = vr.degrees;
   const roof = columnEdge(mask, 'top').reduce((m, v) => (v < m ? v : m), Infinity), side = vl || vr ? Math.max(vl?.height ?? 0, vr?.height ?? 0) : null, top = Math.max(0, vee.y - roof - (res.cells![0] + res.cells![1]) * H / 2);
   res.heights = { side, top }; if (side !== null && Math.abs(side - top) <= 0.1 * zPx) res.height = top;
+
+  const spread = (cols[cols.length - 1] - cols[0] + 1) / (vee.armRight - vee.armLeft + 1) - 1; if (spread > 0.1) res.wider = spread;
 
   // 위쪽 윤곽의 곧은 변. 왼쪽 아래 변은 오른쪽 위 변과, 오른쪽 아래 변은 왼쪽 위 변과 마주 봐요
   const tops = [...straightRuns(columnEdge(mask, 'top'), t, Math.ceil(LONG * t)), ...(t === 1 ? straightRuns(columnEdge(mask, 'top'), 0.5, CLEAN) : [])], angles = (sign: number) => tops.filter(l => l.k * sign > 0).map(l => Math.abs(Math.atan(l.k) * DEG)).filter(v => v > 5);

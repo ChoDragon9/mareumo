@@ -26,7 +26,7 @@ export function floorCommand(file: string, out: string | null, o: FloorOptions):
 
   const text: string[] = [], notes: string[] = [], files: string[] = [], name = basename(file).replace(/\.png$/i, ''); let img: Pixels = src, made: string | null = null;
   if (o.from) { img = fromSquare(src, W, H); made = join(out!, `${name}.tile.png`); if (src.width !== src.height) notes.push(`무늬가 ${src.width}×${src.height}px이라 정사각형이 아니에요. 한 칸에 맞게 한쪽이 눌렸어요`); if (src.width < W || src.height < W) notes.push(`무늬가 ${src.width}×${src.height}px로 작아서 흐리거나 각져 보일 수 있어요. 가로세로 ${W}px 이상이면 좋아요`); }
-  const seen = view === 'diamond' && !o.from ? lookAt(img, W, H, 'floor') : null, wrongAngle = seen?.verdict === '불합격', r = checkFloor(img, view, W, H, wrongAngle), stands = r.seams.filter(s => s.stands), boxed = view === 'diamond' && filledCorners(img, W, H), verdict = r.verdict === '합격' && (wrongAngle || boxed) ? '확인 필요' : r.verdict, n1 = (v: number) => +v.toFixed(1);
+  const seen = view === 'diamond' && !o.from ? lookAt(img, W, H, 'floor') : null, wrongAngle = seen?.verdict === '불합격', r = checkFloor(img, view, W, H, wrongAngle, o.from ? src : undefined), stands = r.seams.filter(s => s.stands), boxed = view === 'diamond' && filledCorners(img, W, H), verdict = r.verdict === '합격' && (wrongAngle || boxed) ? '확인 필요' : r.verdict, n1 = (v: number) => +v.toFixed(1);
   if (made) text.push(`${verdict}: 네모 무늬로 ${W}×${H}px 마름모 타일을 만들었어요. 깔아 보니 틈 ${r.gap.pixels}개, 겹침 ${r.overlap?.pixels ?? 0}개예요${stands.length ? '. 그런데 무늬의 이음새가 눈에 띄어요' : ''}.`);
   else if (r.verdict === '불합격') text.push(`불합격: 타일을 깔면 배경이 비치는 픽셀이 ${r.gap.pixels}개(${r.gap.percent.toFixed(2)}%) 있어요.`);
   else if (boxed) text.push('확인 필요: 마름모 바깥이 투명하지 않아서, 깔면 타일이 이웃 타일을 덮어요.', '', '- 배경색을 지우고 다시 돌려 주세요. 위에서 내려다본 네모 무늬라면 --from square로 마름모 타일을 만들 수 있어요');
@@ -39,6 +39,8 @@ export function floorCommand(file: string, out: string | null, o: FloorOptions):
   if (r.overlap?.pixels && !boxed) notes.push(`두 번 칠해지는 픽셀이 ${r.overlap.pixels}개(${r.overlap.percent.toFixed(2)}%)예요. 불투명하면 안 보이지만 물처럼 반투명한 타일이면 줄이 보여요`);
   if (r.thick) notes.push('옆면이 있는 두꺼운 타일로 봐서 겹침은 세지 않았어요'); if (r.verdict !== '불합격' && !r.seams.length) notes.push('타일이 작아서 이음새는 재지 않았어요');
   if (!r.gap.pixels) notes.push('이음새는 타일 자신의 무늬와 견준 거라, 벽돌처럼 굵은 선이 있는 타일에서는 놓칠 수 있어요');
+  if (!o.from && stands.length && !boxed && view === 'diamond') notes.push(`이 크기의 타일은 잘 이어져도 ${Math.round(W / 4)}번에 한 번쯤 우연히 걸려요. floor.png에서 선이 안 보이면 괜찮아요`);
+  if (!o.from && !r.gap.pixels && view === 'diamond' && W < 128) notes.push('타일의 폭이 128px보다 작아서 고운 무늬의 이음새는 놓칠 수 있어요. 네모 원본이 있으면 --from square로 재는 편이 정확해요');
   notes.push(`바닥 한 칸을 ${W}×${H}px로 보고 쟀어요${o.tile ? '' : o.from ? ' (적지 않으셔서 기본값이에요)' : ' (적지 않으셔서 그림의 폭으로 정했어요. 다르면 --tile 64x32처럼 적어 주세요)'}`); text.push('', ...notes.map(s => `알림: ${s}`));
   const { verdict: _, ...rest } = r, json = { tool: 'mareumo floor', verdict, view, tile: [W, H], ...rest, filledCorners: boxed, ...(seen?.left || seen?.right ? { angles: [seen.left?.angle ?? null, seen.right?.angle ?? null] } : {}), ...(made ? { made } : {}), notes };
   if (out) {

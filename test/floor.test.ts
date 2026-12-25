@@ -31,6 +31,11 @@ test('바3 이어지는 무늬 18장은 합격, 안 이어지는 무늬 18장은
   for (let s = 1; s <= 18; s++) { const ok = seamless(fromSquare(pattern(s, true), 128, 64), 128, 64), bad = seamless(fromSquare(pattern(s, false), 128, 64), 128, 64); assert.equal(ok.verdict, '합격', `${s} ${JSON.stringify(ok.seams)}`); assert.equal(bad.verdict, '확인 필요', `${s} ${JSON.stringify(bad.seams)}`); }
   assert.ok(seamless(rows(both(2, 62, true), 64), 64, 32).seams.every(s => s.seam === 0 && !s.stands), '단색 타일은 이음새가 없어요');
 });
+test('바3 --from square는 줄이기 전의 원본에서 재서, 64×32에서도 고운 무늬를 놓치지 않아요', () => {
+  // 고운 풀: 점마다 다른 잡음을 조금 문질러요. 이어지지 않는 쪽은 큰 무늬에서 한 귀퉁이만 잘라요
+  const fine = (seed: number, wrap: boolean) => { const S = 256, M = wrap ? S : S + 64, r = random(seed); let a = Float64Array.from({ length: M * M }, () => r() * 2 - 1); for (let n = 0; n < 6; n++) { const b = new Float64Array(M * M); for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) { let v = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) v += a[((y + j + M) % M) * M + (x + i + M) % M]; b[y * M + x] = v / 9; } a = b; } const img = { width: S, height: S, data: new Uint8Array(S * S * 4) }; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const v = a[y * M + x] * 160; img.data.set([96 + v, 140 + v, 70 + v, 255], (y * S + x) * 4); } return img; };
+  for (let s = 1; s <= 6; s++) for (const wrap of [true, false]) { const src = fine(s, wrap), r = checkFloor(fromSquare(src, 64, 32), 'diamond', 64, 32, false, src); assert.equal(r.verdict, wrap ? '합격' : '확인 필요', `${s} ${wrap} ${JSON.stringify(r.seams)}`); }
+});
 test('바4 네모 무늬로 만든 타일은 틈과 겹침이 0이고, 자리와 색이 바닥 좌표와 맞아요', () => {
   for (const [W, H] of [[64, 32], [128, 64], [256, 148], [32, 16], [100, 58]]) { const t = fromSquare(pattern(3, true), W, H), r = seamless(t, W, H); assert.deepEqual([t.width, t.height, r.gap.pixels, r.overlap!.pixels], [W, H, 0, 0], `${W}x${H}`); }
   // 네 귀퉁이 색이 다른 무늬: (0, 0) 쪽은 마름모의 위, x가 큰 쪽은 오른쪽, y가 큰 쪽은 왼쪽에 와야 해요

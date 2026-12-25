@@ -14,6 +14,8 @@ export interface Sprite {
   holes: { spots: Dropped[]; emptied: boolean };
   /** 배경을 뺀 그림을 같은 배경색 위에 다시 얹었을 때 가장자리가 원본과 다른 정도 (0~255, 채널 평균) */
   backgroundError: number | null;
+  /** 만든 그림에서 진한 배경색에 가까운 점의 자리 */
+  leftover: [number, number][];
 }
 
 /** 진한 배경색으로 볼 색값의 차이와, 물체 속 배경색으로 볼 차이 (둘 다 임시) */
@@ -61,7 +63,7 @@ export function makeSprite(img: Pixels, r: LookResult, footprint: number[], W: n
   // 기준점이 정수 픽셀에 오도록 옮겨서 줄여요. 그래야 게임에서 반 픽셀씩 흐려지지 않아요
   let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (cut.data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   const ox = Math.max(0, Math.ceil((ax - x0) * scale - 1e-6)), oy = Math.max(0, Math.ceil((ay - y0) * scale - 1e-6)), W2 = Math.max(1, ox + Math.ceil((x1 - ax) * scale - 1e-6)), H2 = Math.max(1, oy + Math.max(0, Math.ceil((y1 - ay) * scale - 1e-6)));
-  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, holes: found, backgroundError });
+  return trim({ image: areaScale(cut, W2, H2, scale, ax - ox / scale, ay - oy / scale), anchor: [ox, oy], scale, uneven: Math.max(kl, kr) / Math.min(kl, kr) - 1, dropped, holes: found, backgroundError, leftover: [] }, color);
 }
 
 function topOf(on: Uint8Array, w: number): number { const i = on.indexOf(1); return i < 0 ? 0 : (i / w) | 0; }
@@ -97,8 +99,13 @@ export function areaScale(src: Pixels, width: number, height: number, k: number,
   return out;
 }
 
-/** 줄이고 나서 완전히 투명해진 가장자리 줄을 잘라요 */
-function trim(s: Sprite): Sprite {
+/** 줄이고 나서 완전히 투명해진 가장자리 줄을 자르고, 배경색이 남은 점을 찾아요 */
+function trim(s: Sprite, color: number[] | null): Sprite {
+  const done = cropEmpty(s), { width: w, data } = done.image; if (!color || Math.max(...color) - Math.min(...color) < VIVID) return done;
+  // 배경색 쪽으로 치우친 정도가 배경색의 절반을 넘는 점
+  const mean = (color[0] + color[1] + color[2]) / 3, hue = color.map(v => v - mean), full = hue.reduce((a, v) => a + v * v, 0); for (let i = 0; i < data.length; i += 4) if (data[i + 3] >= 64 && data[i] * hue[0] + data[i + 1] * hue[1] + data[i + 2] * hue[2] > full * 0.4) done.leftover.push([(i / 4) % w, Math.floor(i / 4 / w)]); return done;
+}
+function cropEmpty(s: Sprite): Sprite {
   const { width: w, height: h, data } = s.image; let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   if (x1 <= x0) return s; const image = { width: x1 - x0, height: y1 - y0, data: new Uint8Array((x1 - x0) * (y1 - y0) * 4) }; for (let y = y0; y < y1; y++) image.data.set(data.subarray((y * w + x0) * 4, (y * w + x1) * 4), (y - y0) * image.width * 4); return { ...s, image, anchor: [s.anchor[0] - x0, s.anchor[1] - y0] };
 }

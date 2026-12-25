@@ -5,6 +5,8 @@ import { naturalZPx, toScreen, toTile, type Grid, type Vec3 } from '../src/core/
 import { boxesOverlap, type Box } from '../src/core/occlude.ts';
 import { anchorPoint, solveOrder, type Thing } from '../src/core/order.ts';
 import { drawBoxes } from '../src/core/raster.ts';
+import { checkMap } from '../src/core/map-check.ts';
+import { placeSprite } from '../src/core/order-check.ts';
 import { facing, groundCircle, walkDirection, World, type WorldObject } from '../src/core/world.ts';
 import { buildGameFile } from '../src/game-file.ts';
 
@@ -98,4 +100,17 @@ test('라13 숫자가 아닌 자리와 0보다 작은 크기는 이름과 함께
   const world = new World({ tile: [64, 32] }); world.put(man('hero', 1, 1)); const was = world.at('hero');
   for (const go of [() => world.moveTo('hero', NaN, 1), () => world.walk('hero', Infinity, 0), () => world.walk('hero', 0, NaN), () => world.put({ id: 'hero', at: [1, 1, 0], boxes: [{ from: [0, 0, 0], size: [1, -1, 1] }] }), () => world.put({ id: 'hero', boxes: [{ from: [0, 0, 0], size: [1, 1, 1] }] } as any), () => world.put({ id: 'hero', at: [0, 0, 0], boxes: [{ from: [0, 0], size: [1, 1, 1] }] } as any)]) assert.throws(go, /hero.*(숫자|커야|0보다)/s);
   assert.deepEqual(world.at('hero'), was, '오류가 나면 있던 자리 그대로예요'); world.put({ id: '러그', at: [0, 0, 0], boxes: [{ from: [0, 0, 0], size: [1, 1, 0] }] });
+});
+
+test('라14 drawAt으로 놓은 그림은 order가 그린 자리와 픽셀까지 같아요. 뒤 꼭짓점에 놓으면 어긋나요 (검수 P30)', () => {
+  const r = random(3); let off = 0; for (let n = 0; n < 40; n++) { const image = { width: 70, height: 90, data: new Uint8Array(70 * 90 * 4) }, anchor: [number, number] = [Math.round(r() * 60), 80], o = { ...obj('a', [0, 0, 0, 1 + r() * 3, 1 + r() * 3, 1], [0, 0, 1, 0.5, 0.5, 1]), at: [r() * 9, r() * 9, 0] as Vec3, anchor, file: 'a.png' }, w = new World({ tile: [64, 32] }).put(o), L = placeSprite(G, { ...asThing(o), sprite: { anchor, image } }), d = w.drawAt('a'); assert.deepEqual(d, { x: L.x, y: L.y, file: 'a.png' }); const [bx, by] = toScreen(G, ...o.at); if (Math.round(bx - anchor[0]) !== L.x || Math.round(by - anchor[1]) !== L.y) off++; }
+  assert.equal(off, 40, '뒤 꼭짓점에 놓은 그림은 모두 틀려야 해요'); assert.throws(() => new World({ tile: [64, 32] }).put(HOUSE).drawAt('house'), /anchor/);
+});
+test('라15 World.from: 장면 파일과 물체 정보를 그대로 읽은 세계의 순서와 막힌 자리가 order, map과 같아요', () => {
+  const props = { 집: { file: '집.png', anchor: [96, 140] as [number, number], boxes: [{ from: [0, 0, 0], size: [2, 3, 1.5] }] as any }, 덤불: { boxes: [{ from: [0, 0, 0], size: [1, 1, 0.5] }] as any, solid: false } }, scene = { view: 'diamond' as const, tile: [64, 32] as [number, number], map: { size: [12, 12] as [number, number] }, objects: [{ id: '집1', prop: '집', at: [1, 1, 0] as Vec3 }, { id: '집2', prop: '집', at: [6, 4, 0] as Vec3 }, { id: '덤불', prop: '덤불', at: [4, 8, 0] as Vec3 }, { id: '담', at: [0, 6, 0] as Vec3, boxes: [{ from: [0, 0, 0], size: [5, 0.3, 1] }] as any }] };
+  for (const w of [World.from({ ...scene, props: 'props.json' }, { props }), World.from(scene, props), World.from({ ...scene, props })]) {
+    const things = scene.objects.map((o: any) => asThing({ id: o.id, at: o.at, boxes: o.boxes ?? (props as any)[o.prop].boxes })); assert.deepEqual(w.order().order, solveOrder(G, things).order); assert.equal(w.drawAt('집1').file, '집.png');
+    const m = checkMap({ grid: G, objects: things.map(t => ({ ...t, solid: t.id !== '덤불' })), size: [12, 12], walker: [0.5, 0.5, 1.5], start: [5, 3], targets: [] }, 4), r = random(5); let x = 5, y = 3; for (let i = 0; i < 300; i++) { const a = r() * 7, q = w.slide(x, y, [0.5, 0.5, 1.5], Math.cos(a), Math.sin(a)); x = q.x; y = q.y; assert.equal(m.floor.where(x, y), 1, `${x} ${y}`); }
+  }
+  assert.throws(() => World.from({ ...scene, props: 'props.json' }), /props.json/); assert.throws(() => World.from(scene, { 집: props.집 }), /덤불/); assert.throws(() => World.from({ ...scene, objects: [scene.objects[3], scene.objects[3]] }), /겹쳐요/);
 });

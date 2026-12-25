@@ -343,6 +343,8 @@ function moveBody(x        , y        , z        , size      , dx        , dy   
 
 /** 그림의 투명도. 가려짐과 고르기를 그림의 점대로 재고 싶을 때만 넣어요. 없으면 상자로 재요 */
 
+/** order와 map이 읽는 장면 파일의 모양. 물체 정보(props)를 이름으로 불러 쓸 수 있어요 */
+
 const NAMES = ['오른쪽', '오른쪽 아래', '아래', '왼쪽 아래', '왼쪽', '왼쪽 위', '위', '오른쪽 위']         ;
 
 /** 방향키나 스틱(화면 기준, 아래가 +)을 바닥에서 걸을 방향으로 바꿔요. 바닥에서의 빠르기는 어느 쪽이든 같아요 (라6) */
@@ -375,6 +377,18 @@ class World {
     this.grid = { view, W, H, zPx }; this.limit = o.limit;
   }
 
+  /** 검사한 장면 파일(JSON)과 물체 정보 파일을 그대로 읽어 세계를 만들어요 (라15). map의 size가 있으면 지도 끝도 막아요 */
+  static from(scene           , props                                 )        {
+    const inside = typeof scene.props === 'object' ? scene.props : undefined, given = props && 'props' in props && !Array.isArray((props            ).props?.boxes) ? (props                       ).props : (props                        ), list           = { ...inside, ...given };
+    if (typeof scene.props === 'string' && !given) throw new Error(`장면이 물체 정보 파일 "${scene.props}"을(를) 불러요. 그 파일의 내용을 두 번째로 넣어 주세요: World.from(장면, 물체정보)`);
+    const w = new World({ view: scene.view, tile: scene.tile, zPx: scene.zPx, ...(scene.map ? { limit: [0, 0, scene.map.size[0], scene.map.size[1]] } : {}) });
+    for (const o of scene.objects) {
+      const p = o.prop === undefined ? undefined : Object.hasOwn(list, o.prop) ? list[o.prop] : null; if (p === null) throw new Error(`물체 "${o.id}"이(가) 부르는 prop "${o.prop}"이(가) 물체 정보에 없어요`); if (w.#all.has(o.id)) throw new Error(`id "${o.id}"이(가) 겹쳐요`);
+      const solid = o.solid ?? p?.solid, file = o.sprite?.file ?? p?.file, anchor = o.sprite?.anchor ?? p?.anchor; w.put({ id: o.id, at: o.at, boxes: (o.boxes ?? p?.boxes) , ...(solid === undefined ? {} : { solid }), ...(file === undefined ? {} : { file }), ...(anchor === undefined ? {} : { anchor }) });
+    }
+    return w;
+  }
+
   /** 물체를 넣거나, 같은 id가 있으면 바꿔요 */
   put(o             )       {
     if (!o.boxes?.length) throw new Error(`물체 "${o.id}"에 boxes가 없어요`); numbers(o.id, 'at', o.at, 3); o.boxes.forEach((b, i) => { numbers(o.id, `boxes[${i}].from`, b.from, 3); numbers(o.id, `boxes[${i}].size`, b.size, 3); if (!(b.size[0] > 0 && b.size[1] > 0 && b.size[2] >= 0)) throw new Error(`물체 "${o.id}"의 boxes[${i}].size는 가로와 세로가 0보다 크고 높이가 0 이상이어야 해요 (지금 ${b.size})`); });
@@ -385,6 +399,11 @@ class World {
   remove(id        )          { const e = this.#all.get(id); if (!e) return false; this.#unlink(e); this.#answer = null; return this.#all.delete(id); }
   /** 물체를 옮겨요. 막히는지는 보지 않아요. 막히게 하려면 walk를 써요 */
   moveTo(id        , x        , y        , z         )       { const e = this.#get(id); numbers(id, '옮길 자리', z === undefined ? [x, y] : [x, y, z]); if (e.o.at[0] === x && e.o.at[1] === y && (z === undefined || z === e.o.at[2])) return; e.o.at = [x, y, z ?? e.o.at[2]]; this.#place(e); e.dirty = true; this.#answer = null; }
+  /** 그림의 왼쪽 위를 놓을 장면 좌표 (라14). 상자 전체의 앞 꼭짓점(x와 y가 가장 큰 곳)에 anchor 픽셀이 오게 해요. 뒤 꼭짓점(at)에 놓으면 물체 크기만큼 어긋나요 */
+  drawAt(id        , anchor                   )                                          {
+    const e = this.#get(id), a = anchor ?? e.o.anchor ?? e.o.image?.anchor; if (!a) throw new Error(`"${id}"에 anchor가 없어요. put할 때 anchor를 넣거나 drawAt(id, [가로, 세로])로 적어 주세요`); numbers(id, 'anchor', a, 2);
+    const [sx, sy] = anchorPoint(this.grid, e.boxes); return { x: Math.round(sx - a[0]), y: Math.round(sy - a[1]), ...(e.o.file === undefined ? {} : { file: e.o.file }) };
+  }
   at(id        )       { return [...this.#get(id).o.at]; }
   ids()           { return [...this.#all.keys()]; }
 

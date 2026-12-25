@@ -15,7 +15,7 @@ export interface HiddenArea { at: [number, number]; spots: number; by: string[] 
 export interface MapReport {
   verdict: '합격' | '불합격' | '확인 필요';
   /** 시작과 목표 가운데 막혔거나 지도 밖인 것 */
-  misplaced: { id: string; why: '막힌 자리' | '지도 밖'; by: string[] }[];
+  misplaced: { id: string; why: '막힌 자리' | '지도 밖'; by: string[]; /** 지도 끝을 넘은 칸 수 */ over?: number }[];
   unreachable: string[]; gaps: Gap[]; pockets: Pocket[];
   hidden: { step: number; checked: number; full: HiddenArea[]; mostly: number; spots: { at: [number, number]; visible: number }[] };
   hiddenTargets: { id: string; by: string[] }[]; broken: BadSpot[]; reachableArea: number; floor: Floor;
@@ -67,7 +67,7 @@ export function checkMap(m: MapInput, step = 0.25): MapReport {
   const misplaced: MapReport['misplaced'] = [];
   for (const p of [{ id: '시작', at: m.start }, ...m.targets]) {
     const me = stand(...p.at), out = me.lo[0] < -EPS || me.lo[1] < -EPS || me.hi[0] > size[0] + EPS || me.hi[1] > size[1] + EPS, by = [...new Set(walls.filter(w => [0, 1].every(k => Math.min(me.hi[k], w.box.hi[k]) - Math.max(me.lo[k], w.box.lo[k]) > EPS)).map(w => w.id))];
-    if (out || by.length) misplaced.push({ id: p.id, why: by.length ? '막힌 자리' : '지도 밖', by });
+    if (out || by.length) misplaced.push({ id: p.id, why: by.length ? '막힌 자리' : '지도 밖', by, ...(out ? { over: Math.max(-me.lo[0], -me.lo[1], me.hi[0] - size[0], me.hi[1] - size[1]) } : {}) });
   }
   const lost = new Set(misplaced.map(p => p.id)), started = !lost.has('시작'), unreachable = started ? m.targets.filter(t => lost.has(t.id) || floor.where(...t.at) !== 1).map(t => t.id) : [];
   const pockets: Pocket[] = []; for (let i = 2; i < floor.areas.length; i++) if (floor.areas[i] > EPS) pockets.push({ area: floor.areas[i], at: floor.samples[i] }); pockets.sort((p, q) => q.area - p.area);

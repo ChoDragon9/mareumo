@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { naturalZPx, type Grid, type Vec3 } from '../src/core/coords.ts';
 import { boxesOverlap, boxHides, type Box } from '../src/core/occlude.ts';
 import { checkOrder, drawAll, paintDiff } from '../src/core/order-check.ts';
-import { solveOrder, type Thing } from '../src/core/order.ts';
+import { anchorPoint, solveOrder, type Thing } from '../src/core/order.ts';
+import { drawBoxes } from '../src/core/raster.ts';
 import { truth as oracle } from './materials/truth.mjs';
 
 const G: Grid = { view: 'diamond', W: 64, H: 32, zPx: naturalZPx('diamond', 64, 32) }, SQ: Grid = { view: 'square', W: 32, H: 24, zPx: 20 };
@@ -102,3 +103,10 @@ test('가림은 물체 둘이 파고들지 않는 한 양쪽이 동시에 성립
 test('나1 아주 조금만 가려도 가림이에요', () => { const r = solveOrder(G, [thing('b', [0, 0, 0, 1, 1, 1]), thing('a', [1, 0.98, 0, 1, 1, 1])]); assert.deepEqual(r.pairs, [{ back: 'b', front: 'a' }]); assert.deepEqual(solveOrder(G, [thing('b', [0, 0, 0, 1, 1, 0.5]), thing('a', [1.02, -1, 0, 1, 1.03, 0.5])]).pairs, [{ back: 'b', front: 'a' }]); });
 test('상관없는 물체끼리는 앞 꼭짓점의 화면 Y, 그다음 id 순이에요', () => assert.deepEqual(solveOrder(G, [thing('a', [9, 9, 0, 1, 1, 1]), thing('d', [0, 0, 0, 1, 1, 1]), thing('c', [20, -20, 0, 1, 1, 1]), thing('b', [-9, 14, 0, 1, 1, 1])]).order, ['c', 'd', 'b', 'a']));
 test('나2 한 물체의 상자를 적는 순서를 바꿔도 그림이 같아요', () => { const a: B6 = [0, 0, 0, 1, 3, 2], b: B6 = [1, 2, 0, 2, 1, 2]; assert.deepEqual(drawAll(G, [thing('w', a, b)]).truth, drawAll(G, [thing('w', b, a)]).truth); });
+
+test('나8 붙여 놓은 물체의 부드러운 가장자리 1px은 세지 않고, 몇 개를 뺐는지 적어요. 2px 넘게 나온 그림은 그대로 알려요 (검수 P29)', () => {
+  // 상자 윤곽에서 grow px만큼 사방으로 번진 그림
+  const soft = (id: string, b: [number, number, number, number, number, number], grow: number) => { const t = thing(id, b), L = drawBoxes(G, t.boxes, [200, 150, 90]), w = L.w + grow * 2, h = L.h + grow * 2, data = new Uint8Array(w * h * 4), [ax, ay] = anchorPoint(G, t.boxes); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let on = 0; for (let j = -grow; j <= grow; j++) for (let i = -grow; i <= grow; i++) { const X = x - grow + i, Y = y - grow + j; if (X >= 0 && Y >= 0 && X < L.w && Y < L.h && L.rgba[(Y * L.w + X) * 4 + 3]) on = 1; } if (on) data.set([200, 150, 90, 120], (y * w + x) * 4); } return { ...t, sprite: { anchor: [ax - L.x + grow, ay - L.y + grow] as [number, number], image: { width: w, height: h, data } } }; };
+  // 화면에서 옆선이 딱 맞닿는 두 상자
+  const pair = (grow: number) => checkOrder(G, [soft('a', [0, 1, 0, 1, 1, 1], grow), soft('b', [1, 0, 0, 1, 1, 1], grow)]), one = pair(1), two = pair(3); assert.equal(one.verdict, '합격', JSON.stringify(one.unsure)); assert.ok(one.softPixels > 5); assert.equal(two.verdict, '확인 필요'); assert.equal(two.unsure.length, 1);
+});

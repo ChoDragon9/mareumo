@@ -46,6 +46,8 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions)
     const lines: string[] = [];
     if (r.why) lines.push(`까닭: ${r.why}. ${r.whyNote}`);
     if (r.anchor && r.cells) lines.push(`기준점(anchor): [${r.anchor.map(v => +v.toFixed(1)).join(', ')}], 지금 크기 그대로면 바닥 ${r.cells.map(v => v.toFixed(2)).join(' × ')}칸${heightText(r, zPx)}`);
+    if (r.wider) lines.push(`알림: 그림이 잰 바닥보다 옆으로 ${Math.round(r.wider * 100)}% 넓어요. 아치문이나 탁자처럼 바닥에 닿는 곳이 여럿이면 앞쪽만 잰 거라, 칸 수를 직접 봐 주세요`);
+    if (['왼쪽', '오른쪽', '아래'].every(t => r.touches.includes(t as '왼쪽')) && !r.tight && o.kind !== 'floor') lines.push('알림: 바닥 타일이면 --kind floor로 다시 재 주세요');
     if (r.notParallel) lines.push(`알림: 마주 보는 변의 각도가 ${r.notParallel.toFixed(1)}도 달라요. 약한 원근이거나 지붕처럼 원래 나란하지 않은 변일 수 있어요`);
     if (r.shadow) lines.push('알림: 물체에 붙은 바닥 그림자로 보이는 부분은 빼고 쟀어요');
     if (r.background === 'removed') lines.push('알림: 한 가지 색 배경을 빼고 쟀어요. 원본 파일은 그대로예요');
@@ -86,7 +88,7 @@ function saveProps(path: string, items: { name: string; file: string; r: LookRes
 }
 
 interface SpriteMade { sprite: Sprite | null; why?: string; check?: string; notes: string[]; saved?: string; again?: LookResult }
-const spriteJson = (m: SpriteMade) => m.sprite ? { file: m.saved, anchor: m.sprite.anchor, width: m.sprite.image.width, height: m.sprite.image.height, scale: m.sprite.scale, uneven: m.sprite.uneven, dropped: m.sprite.dropped, holes: m.sprite.holes, backgroundError: m.sprite.backgroundError, ...(m.check ? { check: m.check } : {}) } : { file: null, why: m.why };
+const spriteJson = (m: SpriteMade) => m.sprite ? { file: m.saved, anchor: m.sprite.anchor, width: m.sprite.image.width, height: m.sprite.image.height, scale: m.sprite.scale, uneven: m.sprite.uneven, dropped: m.sprite.dropped, holes: m.sprite.holes, leftover: m.sprite.leftover, backgroundError: m.sprite.backgroundError, ...(m.check ? { check: m.check } : {}) } : { file: null, why: m.why };
 
 /** 게임용 그림을 만들고 다시 재 봐요 (다10). 각도가 틀린 그림은 만들지 않아요. */
 export function spriteOne(image: Image, r: LookResult, foot: number[], W: number, H: number, zPx: number, holes?: 'empty' | 'keep'): SpriteMade {
@@ -102,6 +104,7 @@ export function spriteOne(image: Image, r: LookResult, foot: number[], W: number
   if (s.dropped.length) notes.push(`물체에서 떨어져 있고 상자 밖인 조각 ${s.dropped.length}개를 뺐어요: ${s.dropped.slice(0, 3).map(d => `(${d.at[0]}, ${d.at[1]})의 ${d.at[2]}×${d.at[3]}px`).join(', ')}${s.dropped.length > 3 ? ' 등' : ''}`);
   if (s.holes.spots.length) notes.push(`물체 속에 배경과 같은 색인 자리가 ${s.holes.spots.length}곳 있어서 ${s.holes.emptied ? '비웠어요' : '그대로 뒀어요'}: ${s.holes.spots.slice(0, 3).map(d => `(${d.at[0]}, ${d.at[1]})의 ${d.at[2]}×${d.at[3]}px`).join(', ')}${s.holes.spots.length > 3 ? ' 등' : ''}. ${s.holes.emptied ? '원래 그 색으로 칠한 곳이면 --holes keep을' : '뚫린 곳이면 --holes empty를'} 적어 주세요`);
   if (s.backgroundError !== null) notes.push(`배경을 뺀 그림을 같은 배경 위에 다시 얹으면 가장자리가 원본과 평균 ${s.backgroundError.toFixed(2)} 달라요 (0~255)`);
+  if (s.leftover.length) notes.push(`배경색이 남아 보이는 점이 ${s.leftover.length}개 있어요: ${s.leftover.slice(0, 5).map(p => `(${p.join(', ')})`).join(', ')}${s.leftover.length > 5 ? ' 등' : ''}. 눈에 띄면 지워 주세요`);
   if (s.scale > 1) notes.push(`알림: 원본이 작아서 ${s.scale.toFixed(2)}배로 키웠어요. 흐려 보일 수 있어요`);
   // 다시 잰 기준점이 아니라 원본에서 잰 기준점을 옮긴 값을 써요
   return { sprite: s, check, notes, again: { ...(again.cells ? again : r), anchor: s.anchor, verdict: '합격' } };
