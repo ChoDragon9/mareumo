@@ -1,7 +1,7 @@
 // mareumo look 그림.png... --tile 64x32 --out 폴더 --fix 폴더
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { naturalZPx, pitchOf, slopeOf } from '../core/coords.ts';
+import { naturalZPx, pitchOf, slopeOf, type View } from '../core/coords.ts';
 import { lookAt, NOTICEABLE, type LookResult } from '../core/look.ts';
 import { rotate, scaleY } from '../core/resample.ts';
 import { feetOf, lookFigure, makeFigure, type FigureLook, type FigureSprite } from '../core/figure.ts';
@@ -34,10 +34,11 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
   if (inputs.size < files.length) files = files.filter((f, i) => files.findIndex(g => real(g) === real(f)) === i);
   for (const file of files) try { images.push({ file, image: readImage(file) }); } catch (e: any) { bad.push(e instanceof ImageError ? `${file}: ${e.message}` : `${file}: 파일을 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.code ?? e.message})`}`); }
   if (bad.length) throw new InputError(bad);
-  zPx ||= naturalZPx('diamond', W, H);
+  // 높이 한 칸의 픽셀은 투영에서 구해요. 네모 타일 시점에서 가로와 세로가 같거나 세로가 더 길면 바로 위에서 내려다보는 각도라 구할 수 없어서, Hpx로 봐요 (장면의 zPx 안내와 같아요)
+  const natural = zPx || naturalZPx(view as View, W, H), zFallback = !(natural > 1e-9); zPx = zFallback ? H : natural;
   const theta = slopeOf(W, H) * 180 / Math.PI, pitch = pitchOf(W, H) * 180 / Math.PI;
-  if (figure && view === 'diamond') { for (const { file, image } of images) if (feet && (feet[0] > image.width || feet[1] > image.height)) throw new InputError([`--feet ${o.feet}이(가) 그림(${image.width}×${image.height}px) 밖이에요: ${file}`]); return figureCommand(images, files, out, o, foot ?? undefined, feet ?? undefined, W, H, zPx, assumed); }
-  if (view === 'square') return { verdict: '판정 못 함', text: ['판정 못 함: 네모 타일 시점의 그림은 아직 못 재요. 이 시점의 물체는 아래 윤곽이 V자가 아니라 일자라서 재는 법이 달라요.'], json: { tool: 'mareumo look', verdict: '판정 못 함', view }, files: [] };
+  if (figure) { for (const { file, image } of images) if (feet && (feet[0] > image.width || feet[1] > image.height)) throw new InputError([`--feet ${o.feet}이(가) 그림(${image.width}×${image.height}px) 밖이에요: ${file}`]); return figureCommand(images, files, out, o, foot ?? undefined, feet ?? undefined, W, H, zPx, assumed, view as View, zFallback); }
+  if (view === 'square') return { verdict: '판정 못 함', text: ['판정 못 함: 네모 타일 시점의 그림은 아직 못 재요. 이 시점의 물체는 아래 윤곽이 V자가 아니라 일자라서 재는 법이 달라요. 사람, 나무, 통처럼 세워 두는 그림이면 --kind figure로 재요'], json: { tool: 'mareumo look', verdict: '판정 못 함', view }, files: [] };
 
   const results = images.map(({ file, image }) => ({ file, image, r: lookAt(image, W, H, (o.kind as 'object' | 'floor') ?? 'object', zPx) }));
   const written: string[] = [], fixes = new Map<string, { saved: string | null; note: string }>();
@@ -210,7 +211,7 @@ function requestText(theta: number, pitch: number, W: number, H: number): string
 }
 
 /** 세워 두는 그림(사람, 나무, 통): 각도는 재지 않고, 배경을 가르고 발 자리와 키를 맞춰요 (검수 P34) */
-function figureCommand(images: { file: string; image: Image }[], files: string[], out: string | null, o: LookOptions, body: number[] | undefined, feet: [number, number] | undefined, W: number, H: number, zPx: number, assumed: boolean): Outcome {
+function figureCommand(images: { file: string; image: Image }[], files: string[], out: string | null, o: LookOptions, body: number[] | undefined, feet: [number, number] | undefined, W: number, H: number, zPx: number, assumed: boolean, view: View, zFallback: boolean): Outcome {
   const named = nameAll(files), written: string[] = [], theta = slopeOf(W, H) * 180 / Math.PI, n1 = (v: number) => +v.toFixed(1); if (o.sprite) refuseSource(o.sprite, files, named, '--sprite');
   const results = images.map(({ file, image }, i) => {
     const f = lookFigure(image, { feet, holes: o.holes as 'empty' | 'keep' | undefined }), lines: string[] = [];
@@ -226,7 +227,7 @@ function figureCommand(images: { file: string; image: Image }[], files: string[]
     if (f.background === 'removed') lines.push('알림: 한 가지 색 배경을 빼고 쟀어요. 원본 파일은 그대로예요');
     let made: FigureSprite | null = null, saved: string | null = null;
     if (o.sprite && body) {
-      const m = makeFigure(image, f, body, W, H, zPx);
+      const m = makeFigure(image, f, body, W, H, zPx, view);
       if (typeof m === 'string') { lines.push(`게임용 그림을 만들지 않았어요: ${m}`); if (verdict === '합격') { verdict = '확인 필요'; reason = m; } }
       else {
         made = m; saved = join(o.sprite, `${named[i]}.png`); writePng(saved, m.image as Image); written.push(saved);
@@ -243,18 +244,18 @@ function figureCommand(images: { file: string; image: Image }[], files: string[]
   else { text.push(`${verdict}: 그림 ${results.length}장 가운데 ${order.map(v => [v, results.filter(x => x.verdict === v).length] as const).filter(([, n]) => n).map(([v, n]) => `${v} ${n}장`).join(', ')}이에요.`); results.forEach((x, i) => text.push('', `${i + 1}. ${basename(x.file)}: ${x.verdict}. ${x.reason}`, ...list(x.lines, l => `   - ${l}`))); }
   if (said) { text.push('', ...said.lines); if (said.wrote) written.push(o.save!); }
   if (!o.sprite) text.push('', '알림: 게임용 그림은 --sprite 폴더 --footprint 0.5x0.5x1.25처럼 몸 상자의 가로x세로x키(칸)를 적으면 만들어요');
-  text.push('', `알림: 세워 두는 그림으로 봐서 바닥선 각도는 재지 않았어요. 바닥 한 칸은 ${W}×${H}px로 봤어요${assumed ? ' (적지 않으셔서 기본값이에요. 다르면 --tile 128x64처럼 적어 주세요)' : ''}.`);
+  text.push('', `알림: 세워 두는 그림으로 봐서 바닥선 각도는 재지 않았어요${view === 'square' ? ' (네모 타일 시점에서도 세워 두는 그림은 재요)' : ''}. 바닥 한 칸은 ${W}×${H}px로 봤어요${assumed ? ' (적지 않으셔서 기본값이에요. 다르면 --tile 128x64처럼 적어 주세요)' : ''}${zFallback ? `. 높이 한 칸은 ${H}px로 봤어요. 네모 타일 시점에서 세로가 가로 이상이면 바로 위에서 내려다보는 각도라 투영으로 높이를 구할 수 없어요. 다르면 zPx를 적은 장면을 --scene으로 주세요` : ''}.`);
   if (out) {
     mkdirSync(out, { recursive: true }); const inputs = new Set(files.map(real));
     for (const [i, x] of results.entries()) {
       const name = join(out, `${named[i]}.look.png`); if (inputs.has(real(name))) throw new InputError([`${name}은(는) 재 달라고 준 그림이라 덮어쓰지 않았어요. --out에 다른 폴더를 적어 주세요`]);
       const r: LookResult = { verdict: x.verdict as LookResult['verdict'], reason: x.reason, theta, background: x.f?.background ?? 'unknown', touches: x.f?.touches ?? [] }, at = x.f ? feetOf(x.f, W, H) : null, k = x.made ? 1 / x.made.scale : 0;
-      // 몸 상자의 바닥(마름모)을 발 자리에 그려요
-      const c = (a: number, b: number): [number, number] => [at![0] + (a - b) * W / 2 * k, at![1] + (a + b) * H / 2 * k], hw = (body?.[0] ?? 0) / 2, hd = (body?.[1] ?? 0) / 2, corners = at && k ? [c(-hw, -hd), c(hw, -hd), c(hw, hd), c(-hw, hd)] : [];
+      // 몸 상자의 바닥을 발 자리에 그려요 (마름모 시점은 마름모, 네모 타일 시점은 직사각형)
+      const c = (a: number, b: number): [number, number] => view === 'diamond' ? [at![0] + (a - b) * W / 2 * k, at![1] + (a + b) * H / 2 * k] : [at![0] + a * W * k, at![1] + b * H * k], hw = (body?.[0] ?? 0) / 2, hd = (body?.[1] ?? 0) / 2, corners = at && k ? [c(-hw, -hd), c(hw, -hd), c(hw, hd), c(-hw, hd)] : [];
       writePng(name, lookPicture(x.image, r, 720, x.f?.dropped ?? [], at ? { cross: at, lines: corners.map((p, n) => [p, corners[(n + 1) % 4]] as [[number, number], [number, number]]) } : undefined)); written.push(name);
     }
   }
-  const json = { tool: 'mareumo look', kind: 'figure', verdict, tile: [W, H], images: results.map((x, i) => ({ number: i + 1, file: x.file, verdict: x.verdict, reason: x.reason, ...(x.f ? { background: x.f.background, touches: x.f.touches, feet: feetOf(x.f, W, H), feetFrom: x.f.feetFrom, box: x.f.box, dropped: x.f.dropped } : {}), ...(x.made ? { sprite: { file: x.saved, anchor: x.made.anchor, width: x.made.image.width, height: x.made.image.height, scale: x.made.scale, body, holes: x.made.holes, leftover: x.made.leftover, cleared: x.made.cleared, backgroundError: x.made.backgroundError } } : {}) })) };
+  const json = { tool: 'mareumo look', kind: 'figure', view, verdict, tile: [W, H], images: results.map((x, i) => ({ number: i + 1, file: x.file, verdict: x.verdict, reason: x.reason, ...(x.f ? { background: x.f.background, touches: x.f.touches, feet: feetOf(x.f, W, H), feetFrom: x.f.feetFrom, box: x.f.box, dropped: x.f.dropped } : {}), ...(x.made ? { sprite: { file: x.saved, anchor: x.made.anchor, width: x.made.image.width, height: x.made.image.height, scale: x.made.scale, body, holes: x.made.holes, leftover: x.made.leftover, cleared: x.made.cleared, backgroundError: x.made.backgroundError } } : {}) })) };
   if (out) { const name = join(out, 'look.json'); writeFileSync(name, JSON.stringify(json, null, 2)); written.push(name); }
   return { verdict, text, json, files: written };
 }

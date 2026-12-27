@@ -1,5 +1,6 @@
-// 세워 두는 그림(사람, 나무, 통)을 게임에 넣을 그림으로 만들어요 (검수 P34).
+// 세워 두는 그림(사람, 나무, 통)을 게임에 넣을 그림으로 만들어요 (검수 P34). 마름모 시점과 네모 타일 시점 모두에 써요.
 // 이런 그림은 바닥에 닿은 곧은 변이 없어서 각도를 잴 수 없어요. 그래서 배경을 빼고, 발이 닿은 자리와 키만 맞춰요.
+import type { View } from './coords.ts';
 import { cleanMask, type LookResult } from './look.ts';
 import type { Pixels } from './outline.ts';
 import { areaScale, cutOut, emptyHoles, trim, type Dropped, type Sprite } from './sprite.ts';
@@ -76,7 +77,7 @@ export interface FigureSprite extends Sprite {
   feet: [number, number];
 }
 
-/** 발 자리. 밑동이 하나면 바닥에 닿은 자리는 둥근 밑면이고, 가장 아래 점은 그 앞 끝이에요. 바닥의 원은 화면에서 가로 W, 세로 H 비율의 타원이라(기준표 라9),
+/** 발 자리. 밑동이 하나면 바닥에 닿은 자리는 둥근 밑면이고, 가장 아래 점은 그 앞 끝이에요. 바닥의 원은 마름모 시점이든 네모 타일 시점이든 화면에서 가로 W, 세로 H 비율의 타원이라(기준표 라9),
  * 가운데는 밑면 폭의 절반 × H ÷ W만큼 위예요. 폭은 그 높이까지의 띠에서 재야 해서, 띠와 폭이 맞을 때까지 되풀이해요 */
 export function feetOf(f: FigureLook, W: number, H: number): [number, number] {
   if (f.feetFrom !== 'one') return f.feet;
@@ -89,13 +90,15 @@ export function feetOf(f: FigureLook, W: number, H: number): [number, number] {
 }
 
 /** 몸 상자 body [가로, 세로, 키](칸)에 맞춘 그림을 만들어요. 키는 발 자리에서 가장 높은 점까지예요. 못 만들면 까닭을 돌려줘요 */
-export function makeFigure(img: Pixels, f: FigureLook, body: number[], W: number, H: number, zPx: number): FigureSprite | string {
+export function makeFigure(img: Pixels, f: FigureLook, body: number[], W: number, H: number, zPx: number, view: View = 'diamond'): FigureSprite | string {
   const feet = feetOf(f, W, H), tallPx = feet[1] - f.box[1]; if (!(tallPx >= 1)) return '발 자리가 그림의 가장 높은 점보다 위(또는 같은 높이)에 있어서 키를 맞출 수 없어요';
   // 1px도 안 되는 그림은 그릴 수 없어요 (검수 9)
   if (!(body[2] * zPx >= 1)) return `키 ${body[2]}칸은 바닥 한 칸 ${W}×${H}px에서 1px도 안 돼요. --footprint의 키를 봐 주세요`;
   const scale = body[2] * zPx / tallPx, { cut, backgroundError } = cutOut(img, f.on, f.color, f.box[2] - f.box[0]), { width: w, height: h } = cut;
-  // 기준점은 몸 상자의 앞 꼭짓점이에요. 상자의 바닥 가운데(발 자리)에서 화면으로 ((가로 − 세로) × W ÷ 4, (가로 + 세로) × H ÷ 4)만큼 떨어져 있어요
-  const ax = feet[0] + (body[0] - body[1]) * W / 4 / scale, ay = feet[1] + (body[0] + body[1]) * H / 4 / scale;
+  // 기준점은 몸 상자의 앞 꼭짓점이에요. 상자의 바닥 가운데(발 자리)에서 화면으로 마름모 시점은 ((가로 − 세로) × W ÷ 4, (가로 + 세로) × H ÷ 4),
+  // 네모 타일 시점은 (가로 × W ÷ 2, 세로 × H ÷ 2)만큼 떨어져 있어요 (앞 꼭짓점은 +x, +y 쪽 모서리라 화면에서 가장 아래예요)
+  const offX = view === 'diamond' ? (body[0] - body[1]) * W / 4 : body[0] * W / 2, offY = view === 'diamond' ? (body[0] + body[1]) * H / 4 : body[1] * H / 2;
+  const ax = feet[0] + offX / scale, ay = feet[1] + offY / scale;
   let x0 = w, y0 = h, x1 = 0, y1 = 0; for (let i = 0; i < w * h; i++) if (cut.data[i * 4 + 3]) { const x = i % w, y = (i / w) | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1); }
   if (x1 <= x0) return '배경을 빼니 남은 점이 없어요';
   // 기준점이 정수 픽셀에 오도록 옮겨서 줄여요

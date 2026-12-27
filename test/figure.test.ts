@@ -1,6 +1,6 @@
 // 세워 두는 그림(사람, 통)을 게임용 그림으로 만들기 (검수 P34)
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -80,4 +80,46 @@ test('P34 틀린 예: 잘린 그림, 못 가르는 배경, 엉뚱한 발 자리,
   assert.throws(() => lookCommand([file], null, { kind: 'figure', tile: '64x32', fix: join(dir, 'f') }), InputError);
   // 빈 그림
   assert.equal(typeof lookFigure(blank(80, 80)), 'string');
+});
+
+// ---- 네모 타일 시점 (2026-12-27 2라운드): 세워 두는 그림은 각도를 재지 않으니 네모 타일 시점에서도 재요 ----
+const SW = 192, SH = 144, SZ = naturalZPx('square', SW, SH);
+/** 네모 타일 시점(가로 SW, 세로 SH) 카메라. 화면 y = y × SH − z × SZ */
+const SQ = { s: SW, W: SW, H: SH, Z: SZ, pitch: Math.asin(SH / SW), p: (x: number, y: number, z: number): [number, number] => [x * SW, y * SH - z * SZ], d: (x: number, y: number, z: number): number => y * SH + z * SZ };
+/** 초록 배경에 선 사람을 네모 타일 시점으로 그려요. 참값: 발 자리 가운데 (ox, oy), 키 1.25칸 */
+function manSquare() { const w = 420, h = 380, ox = 210, oy = 320, sc = scene(w, h, ox, oy, SQ); drawMan(sc, 0, 0, 0, 0, { still: true, height: 1.25 }); return { img: over(sc.img, GREEN), feet: [ox, oy] as [number, number], tall: 1.25 * SZ }; }
+
+test('네모 타일 시점 P44: --view square --kind figure는 발 자리와 키를 맞추고, 기준점은 몸 상자 바닥의 앞 꼭짓점이에요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sq-figure-')), m = manSquare(), file = join(dir, 'hero.png'); writePng(file, m.img);
+  const r = lookCommand([file], join(dir, 'look'), { kind: 'figure', view: 'square', tile: `${SW}x${SH}`, sprite: join(dir, 's'), footprint: '0.5x0.5x1.25', feet: m.feet.join(',') });
+  assert.equal(r.verdict, '합격', r.text.join('\n')); assert.equal((r.json as any).view, 'square'); assert.ok(r.files.includes(join(dir, 's', 'hero.png')) && r.files.includes(join(dir, 'look', 'hero.look.png')));
+  const sp = (r.json as any).images[0].sprite, f = lookFigure(m.img, { feet: m.feet });
+  assert.ok(Math.abs(sp.scale - 1.25 * SZ / (m.feet[1] - f.box[1])) < 0.02 * sp.scale, `${sp.scale}`);
+  // 기준점 = (발 자리 − 그림 상자 왼쪽 위) × 배율 + (가로 × W ÷ 2, 세로 × H ÷ 2). 화면 y가 바로 아래라 앞 꼭짓점은 +x, +y 쪽 모서리예요
+  assert.ok(Math.abs(sp.anchor[0] - ((m.feet[0] - f.box[0]) * sp.scale + 0.5 * SW / 2)) <= 1.2, `${sp.anchor}`);
+  assert.ok(Math.abs(sp.anchor[1] - ((m.feet[1] - f.box[1]) * sp.scale + 0.5 * SH / 2)) <= 1.2, `${sp.anchor}`);
+  // 마름모 시점 식으로 재면 가로가 달라요 (가로와 세로가 같은 상자면 마름모는 0, 네모는 가로 × W ÷ 2)
+  const d = makeFigure(m.img, f, [0.5, 0.5, 1.25], SW, SH, SZ); assert.equal(typeof d, 'object'); if (typeof d === 'object') assert.ok(Math.abs(d.anchor[0] - sp.anchor[0]) >= 2, `${d.anchor} ${sp.anchor}`);
+});
+
+test('네모 타일 시점 P44: 어림이면 확인 필요, 바닥이 정사각형(H=W)이면 높이 한 칸을 Hpx로 보고, 장면의 zPx도 써요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sq-figure2-')), m = manSquare(), file = join(dir, 'hero.png'); writePng(file, m.img); const f = lookFigure(m.img, { feet: m.feet });
+  const a = lookCommand([file], join(dir, 'a'), { kind: 'figure', view: 'square', tile: `${SW}x${SH}`, sprite: join(dir, 'as'), footprint: '0.5x0.5x1.25' });
+  assert.equal(a.verdict, '확인 필요'); assert.match(a.text[0], /--feet \d+,\d+/); const at = (a.json as any).images[0].feet;
+  assert.ok(Math.hypot(at[0] - m.feet[0], at[1] - m.feet[1]) <= m.tall * 0.08, `${at} / ${m.feet}`);
+  // 바로 위에서 내려다보는 각도(H=W)라 투영으로 높이를 구할 수 없어요: Hpx로 보고 그렇게 알려요
+  const b = lookCommand([file], null, { kind: 'figure', view: 'square', tile: `${SW}x${SW}`, feet: m.feet.join(','), sprite: join(dir, 'b'), footprint: '0.5x0.5x1.25' });
+  assert.equal(b.verdict, '합격', b.text.join('\n')); assert.match(b.text.join('\n'), new RegExp(`높이 한 칸은 ${SW}px로 봤어요`));
+  const sb = (b.json as any).images[0].sprite; assert.ok(Math.abs(sb.scale - 1.25 * SW / (m.feet[1] - f.box[1])) < 0.02 * sb.scale, `${sb.scale}`);
+  // 장면 파일에 적은 zPx를 그대로 써요
+  writeFileSync(join(dir, 'sq.json'), JSON.stringify({ view: 'square', tile: [SW, SH], zPx: 100, objects: [{ id: 'a', at: [0, 0, 0], boxes: [{ from: [0, 0, 0], size: [1, 1, 1] }] }] }));
+  const c = lookCommand([file], null, { kind: 'figure', scene: join(dir, 'sq.json'), feet: m.feet.join(','), sprite: join(dir, 'c'), footprint: '0.5x0.5x1.25' });
+  assert.equal(c.verdict, '합격', c.text.join('\n')); const sc = (c.json as any).images[0].sprite; assert.ok(Math.abs(sc.scale - 1.25 * 100 / (m.feet[1] - f.box[1])) < 0.02 * sc.scale, `${sc.scale}`);
+  assert.doesNotMatch(c.text.join('\n'), /높이 한 칸은/);
+});
+
+test('네모 타일 시점 P44 틀린 예: --kind 없이 네모 타일 시점 그림은 판정 못 함이고 --kind figure를 알려 줘요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sq-figure3-')), m = manSquare(), file = join(dir, 'hero.png'); writePng(file, m.img);
+  const r = lookCommand([file], null, { view: 'square', tile: `${SW}x${SH}` }); assert.equal(r.verdict, '판정 못 함'); assert.match(r.text[0], /--kind figure/);
+  assert.throws(() => lookCommand([file], null, { kind: 'figure', view: 'square', tile: `${SW}x${SH}`, feet: '9999,10' }), (e: any) => e instanceof InputError && /그림.*밖/.test(e.message));
 });

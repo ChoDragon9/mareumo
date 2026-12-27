@@ -26,7 +26,7 @@ node bin/mareumo.js order 예제/방.json --out 결과
 | 받은 그림의 각도가 격자와 맞는지 재기 | `mareumo look 그림.png --tile 64x32 --out 폴더` |
 | 각도가 틀린 그림 고치기 | `mareumo look 그림.png --fix 고친폴더` |
 | 배경을 빼고 칸에 맞게 줄여 게임용 그림 만들기 | `mareumo look 그림.png --sprite 폴더 --footprint 2x3x1.5 --save props.json` |
-| 사람, 나무, 통처럼 세워 두는 그림을 게임용 그림으로 만들기 | `mareumo look 사람.png --kind figure --sprite 폴더 --footprint 0.5x0.5x1.5 --save props.json` |
+| 사람, 나무, 통처럼 세워 두는 그림을 게임용 그림으로 만들기 (마름모 시점과 네모 타일 시점 모두) | `mareumo look 사람.png --kind figure [--view square] --sprite 폴더 --footprint 0.5x0.5x1.5 --save props.json` |
 | AI에게 그림을 부탁할 때 줄 밑그림 만들기 | `mareumo guide --footprint 2x3x1.5 --walker 0.5x0.5x1.5 --out 폴더` |
 | 바닥 타일의 틈과 튀는 이음새 찾기 | `mareumo floor 타일.png --tile 64x32 --out 폴더` |
 | 네모 무늬로 꼭 맞는 마름모 타일 만들기 | `mareumo floor 무늬.png --from square --tile 64x32 --out 폴더` |
@@ -105,7 +105,7 @@ for (const { id } of world.hiders('hero').by) sprites[id].setAlpha(0.4);  // 주
 
 ## 못 하는 것
 
-- 네모 타일 시점의 그림 각도는 못 재요. 순서와 지도 검사는 돼요.
+- 네모 타일 시점의 그림 각도는 못 재요. 순서와 지도 검사는 돼요. 각도를 재지 않는 `--kind figure`(사람, 나무, 통처럼 세워 두는 그림)는 네모 타일 시점에서도 돼요. 이때 높이 한 칸은 투영으로 구하고(`W × √(1 − (H÷W)²)`px), 바닥이 정사각형이거나 세로가 더 길면(H ≥ W) 높이를 구할 수 없어 `H`px로 봐요 (다르면 `zPx`를 적은 장면을 `--scene`으로 주세요).
 - 나무, 통, 사람처럼 바닥이 둥근 그림은 각도를 잴 수 없어요. `--kind figure`로 게임용 그림은 만들지만, 발이 닿은 자리는 어림이라 `--feet`로 적어 주기 전에는 "확인 필요"예요. 그림이 한 방향뿐이면 다른 방향은 만들어 주지 않아요.
 - `floor --mend`는 풀, 흙, 돌처럼 고른 무늬를 위한 것이에요. 벽돌처럼 줄이 있는 무늬는 줄이 겹쳐 보일 수 있어요. 한쪽이 밝고 한쪽이 어두운 무늬는 합격이 나와도 격자가 보일 수 있으니 `floor.png`를 열어 봐 주세요.
 - `floor`의 얼룩 찾기는 출처가 없는 임시 기준이라 알림만 해요. 구석의 표시(워터마크)가 있어도 그것만으로는 확인 필요가 아니에요. `--patch`는 일부러 그린 꽃이나 돌도 덮을 수 있어요.
