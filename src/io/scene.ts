@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { naturalZPx, pitchOf, slopeOf, type Grid, type Vec3, type View } from '../core/coords.ts';
 import type { Box } from '../core/occlude.ts';
-import { PngError, readPng, type Image } from './png.ts';
+import type { Image } from './png.ts';
+import { ImageError, readImage } from './image.ts';
 
 export interface SceneObject {
   id: string; at: Vec3; boxes: Box[]; solid?: boolean;
@@ -106,8 +107,8 @@ export function parseScene(raw: any, file = '장면.json', allowEmpty = false): 
         else if (!okAnchor) bad.push(`${who}의 anchor는 숫자 두 개 [가로, 세로]여야 해요 (지금 ${show(s.anchor)})`);
         if (okFile) {
           const path = resolve(dirname(file), s.file);
-          try { const image = readPng(path); if (okAnchor) sprite = { file: s.file, path, anchor: s.anchor, image }; }
-          catch (e: any) { bad.push(e instanceof PngError ? `${who}의 그림 ${s.file}: ${e.message}` : `${who}의 그림 파일을 읽지 못했어요: ${s.file}${e.code === 'ENOENT' ? ' (파일이 없어요)' : ''}`); }
+          try { const image = readImage(path); if (okAnchor) sprite = { file: s.file, path, anchor: s.anchor, image }; }
+          catch (e: any) { bad.push(e instanceof ImageError ? `${who}의 그림 ${s.file}: ${e.message}` : `${who}의 그림 파일을 읽지 못했어요: ${s.file}${e.code === 'ENOENT' ? ' (파일이 없어요)' : ''}`); }
         }
       }
     }

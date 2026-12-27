@@ -14,6 +14,9 @@ const DEPTHS: Record<number, number[]> = { 0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [
 
 export const newImage = (width: number, height: number): Image => ({ width, height, data: new Uint8Array(width * height * 4) });
 
+/** 파일 서명이 PNG인지 */
+export const isPng = (buf: Uint8Array): boolean => buf.length >= 8 && SIGNATURE.equals(buf.subarray(0, 8));
+
 export function encodePng(img: Image): Buffer {
   const { width: w, height: h, data } = img, raw = Buffer.alloc((w * 4 + 1) * h);
   for (let y = 0; y < h; y++) raw.set(data.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
@@ -84,9 +87,8 @@ export function decodePng(buf: Buffer): Image {
 }
 
 function guessKind(b: Buffer): string {
-  if (b[0] === 0xff && b[1] === 0xd8) return ' (JPEG 그림이에요. JPEG는 투명한 배경을 담지 못하니 PNG로 다시 받아 주세요)';
-  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return ' (WebP 그림이에요. PNG로 바꿔 주세요)';
-  if (b.toString('latin1', 0, 3) === 'GIF') return ' (GIF 그림이에요. PNG로 바꿔 주세요)';
+  if (b[0] === 0xff && b[1] === 0xd8) return ' (JPEG 그림이에요. JPEG는 투명한 배경을 담지 못하니 PNG나 WebP로 다시 받아 주세요)';
+  if (b.toString('latin1', 0, 3) === 'GIF') return ' (GIF 그림이에요. PNG나 WebP로 바꿔 주세요)';
   return '';
 }
 

@@ -8,7 +8,8 @@ import { feetOf, lookFigure, makeFigure, type FigureLook, type FigureSprite } fr
 import { hard, makeSprite, type Sprite } from '../core/sprite.ts';
 import { freeName } from '../io/cut-files.ts';
 import { lookPicture, sheet } from '../io/look-picture.ts';
-import { PngError, readPng, writePng, type Image } from '../io/png.ts';
+import { writePng, type Image } from '../io/png.ts';
+import { ImageError, readImage } from '../io/image.ts';
 import { InputError, loadScene } from '../io/scene.ts';
 import { list, type Outcome, type Verdict } from '../report.ts';
 
@@ -31,7 +32,7 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
   if (o.sprite && !foot && !bad.length) bad.push('--sprite는 --footprint 2x3x1.5처럼 바닥이 몇 칸인지 함께 적어야 해요. 그 크기에 맞춰 줄여요'); if ((foot || o.holes) && !o.sprite) bad.push(`${foot ? '--footprint' : '--holes'}는 --sprite 폴더와 함께 써요`); if (o.holes && !['empty', 'keep'].includes(o.holes)) bad.push(`--holes는 empty(비우기)나 keep(그대로 두기)이어야 해요 (지금 "${o.holes}")`);
   const inputs = new Set(files.map(real)), images: { file: string; image: Image }[] = [];
   if (inputs.size < files.length) files = files.filter((f, i) => files.findIndex(g => real(g) === real(f)) === i);
-  for (const file of files) try { images.push({ file, image: readPng(file) }); } catch (e: any) { bad.push(e instanceof PngError ? `${file}: ${e.message}` : `${file}: 파일을 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.code ?? e.message})`}`); }
+  for (const file of files) try { images.push({ file, image: readImage(file) }); } catch (e: any) { bad.push(e instanceof ImageError ? `${file}: ${e.message}` : `${file}: 파일을 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.code ?? e.message})`}`); }
   if (bad.length) throw new InputError(bad);
   zPx ||= naturalZPx('diamond', W, H);
   const theta = slopeOf(W, H) * 180 / Math.PI, pitch = pitchOf(W, H) * 180 / Math.PI;
@@ -44,10 +45,10 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
   if (o.fix) for (const [i, { file, image, r }] of results.entries()) { const f = fixOne(image, r, W, H, (o.kind as 'object' | 'floor') ?? 'object'); if (!f) continue; let saved: string | null = null; if (f.image) { saved = join(o.fix, `${named[i]}.png`); writePng(saved, f.image); written.push(saved); } fixes.set(file, { saved, note: f.note }); }
 
   const sprites = new Map<string, SpriteMade>();
-  if (o.sprite && foot) { refuseSource(o.sprite, files, named, '--sprite'); for (const [i, { file, image, r }] of results.entries()) { const f = fixes.get(file), use = f?.saved ? readPng(f.saved) : image, m = make(use, f?.saved ? lookAt(use, W, H, 'object', zPx) : r, foot, W, H, zPx, o.holes as 'empty' | 'keep' | undefined); if (m.sprite) { m.saved = join(o.sprite, `${named[i]}.png`); writePng(m.saved, m.sprite.image); written.push(m.saved); if (m.check && results[i].r.verdict === '합격') { results[i].r.verdict = '확인 필요'; results[i].r.reason = m.check; } } sprites.set(file, m); } }
+  if (o.sprite && foot) { refuseSource(o.sprite, files, named, '--sprite'); for (const [i, { file, image, r }] of results.entries()) { const f = fixes.get(file), use = f?.saved ? readImage(f.saved) : image, m = make(use, f?.saved ? lookAt(use, W, H, 'object', zPx) : r, foot, W, H, zPx, o.holes as 'empty' | 'keep' | undefined); if (m.sprite) { m.saved = join(o.sprite, `${named[i]}.png`); writePng(m.saved, m.sprite.image); written.push(m.saved); if (m.check && results[i].r.verdict === '합격') { results[i].r.verdict = '확인 필요'; results[i].r.reason = m.check; } } sprites.set(file, m); } }
 
   // 머리글의 판정을 정하기 전에 저장해요. 물체 정보의 상자가 새 그림과 다르면 확인 필요예요 (검수 2)
-  const said = o.save ? saveProps(o.save, results.map(({ file, r }, i) => { const f = fixes.get(file), name = named[i], m = sprites.get(file); if (m?.saved) return { name, file: m.saved, r: m.again!, size: [foot![0], foot![1], m.height!.saved], fresh: true }; return f?.saved ? { name, file: f.saved, r: lookAt(readPng(f.saved), W, H, (o.kind as 'object' | 'floor') ?? 'object', zPx), fresh: true } : { name, file, r }; }), zPx) : null;
+  const said = o.save ? saveProps(o.save, results.map(({ file, r }, i) => { const f = fixes.get(file), name = named[i], m = sprites.get(file); if (m?.saved) return { name, file: m.saved, r: m.again!, size: [foot![0], foot![1], m.height!.saved], fresh: true }; return f?.saved ? { name, file: f.saved, r: lookAt(readImage(f.saved), W, H, (o.kind as 'object' | 'floor') ?? 'object', zPx), fresh: true } : { name, file, r }; }), zPx) : null;
   for (const [i, { r }] of results.entries()) { const d = said?.differ.get(named[i]); if (d && r.verdict === '합격') { r.verdict = '확인 필요'; r.reason = d; } }
 
   const order: Verdict[] = ['불합격', '판정 못 함', '확인 필요', '합격'], verdict = order.find(v => results.some(x => x.r.verdict === v))!, text: string[] = [], one = results.length === 1;
@@ -67,7 +68,7 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
     if (r.touches.length && (r.tight || r.verdict !== '확인 필요')) lines.push(r.tight ? '알림: 네 변에 모두 닿아 있어서 여백을 잘라 낸 그림으로 봤어요' : `알림: 물체가 그림의 ${r.touches.join(', ')} 끝에 닿아 있어요`);
     const f = fixes.get(file); if (f) lines.push(f.saved ? `고친 그림: ${f.saved}. ${f.note}` : `고치지 않았어요: ${f.note}`);
     const m = sprites.get(file); if (m) lines.push(...(m.saved ? [`게임용 그림: ${m.saved} (${m.sprite!.image.width}×${m.sprite!.image.height}px, 원본의 ${m.sprite!.scale.toFixed(3)}배), 기준점(anchor) [${m.sprite!.anchor.join(', ')}]`, ...m.notes] : [`게임용 그림을 만들지 않았어요: ${m.why}`]));
-    if (one) text.push(...lines.map(l => `- ${l}`)); else text.push('', `${i + 1}. ${named[i] === basename(file).replace(/\.png$/i, '') ? basename(file) : `${file} (저장할 때 이름은 ${named[i]})`}: ${r.verdict}. ${r.reason}`, ...list(lines, l => `   - ${l}`));
+    if (one) text.push(...lines.map(l => `- ${l}`)); else text.push('', `${i + 1}. ${named[i] === stem(file) ? basename(file) : `${file} (저장할 때 이름은 ${named[i]})`}: ${r.verdict}. ${r.reason}`, ...list(lines, l => `   - ${l}`));
   }
   if (said) { text.push('', ...said.lines); if (said.wrote) written.push(o.save!); }
   const ask = results.some(x => x.r.verdict === '불합격') ? requestText(theta, pitch, W, H) : null;
@@ -184,7 +185,9 @@ function cleanupNotes(s: Sprite): string[] {
 /** 같은 파일인지 견줄 때 쓰는 경로. 맥과 윈도우는 대소문자를 가리지 않아요 */
 export const real = (path: string): string => { let p = resolve(path); try { p = realpathSync(p); } catch { try { p = join(realpathSync(dirname(p)), basename(p)); } catch { /* 아직 없는 폴더 */ } } return p.toLowerCase(); };
 /** 파일마다 저장할 이름. 폴더가 다르고 이름이 같은 그림에는 번호를 붙여요 (검수 P21) */
-export function nameAll(files: string[]): string[] { const taken = new Set<string>(); return files.map(f => freeName(basename(f).replace(/\.png$/i, ''), taken).replace(/\.png$/, '')); }
+export function nameAll(files: string[]): string[] { const taken = new Set<string>(); return files.map(f => freeName(stem(f), taken).replace(/\.png$/, '')); }
+/** 파일 이름에서 확장자(.png, .webp)를 뗀 값. 저장할 이름을 정할 때 써요 */
+const stem = (f: string): string => basename(f).replace(/\.(png|webp)$/i, '');
 export function refuseSource(dir: string, files: string[], names: string[], option: string): void {
   const inputs = new Set(files.map(real)), hit = names.map(n => join(dir, `${n}.png`)).find(f => inputs.has(real(f)));
   if (hit) throw new InputError([`${option} 폴더에 저장하면 원본 ${hit}을(를) 덮어써요. 원본이 없는 다른 폴더를 적어 주세요`]);

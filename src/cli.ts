@@ -18,14 +18,14 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
       시작에서 목표까지 갈 수 있는지, 사람이 끼는 틈과 가려지는 자리가 어디인지 알려요
       --hiders fade는 게임이 주인공을 가리는 물체를 흐리게 그린다는 뜻이에요. 가려지는 자리를 확인 필요로 세지 않아요.
       장면 파일에 "hiders": "fade"로 적어 둬도 돼요
-  mareumo look <그림.png...> [--tile 64x32 | --scene 장면.json] [--kind object|floor|figure] [--fix 폴더] [--save props.json]
+  mareumo look <그림(PNG·WebP)...> [--tile 64x32 | --scene 장면.json] [--kind object|floor|figure] [--fix 폴더] [--save props.json]
       [--sprite 폴더 --footprint 2x3x1.5 [--holes empty|keep]] [--feet 512,930]
       받은 그림이 바닥 격자의 각도에 맞는지 재고, 기준점과 칸 수를 알려요. --fix는 고칠 수 있는 그림을 고쳐 저장하고,
       --save는 잰 값을 장면에서 불러 쓸 수 있게 저장해요
       --sprite는 배경을 빼고, 준 칸 수에 맞게 줄이고, 여백을 자른 게임용 그림을 만들어요
       --kind figure는 사람, 나무, 통처럼 세워 두는 그림이에요. 각도는 재지 않고, 발이 닿은 자리와 키를 맞춰요.
       이때 --footprint는 몸 상자의 가로x세로x키(0.5x0.5x1.25)이고, --feet는 발이 닿은 자리(원본 그림의 픽셀)예요
-  mareumo floor <타일.png> [--tile 64x32] [--view diamond|square] [--from square [--cover 4] [--mend] [--patch]] [--out 폴더]
+  mareumo floor <타일(PNG·WebP)> [--tile 64x32] [--view diamond|square] [--from square [--cover 4] [--mend] [--patch]] [--out 폴더]
       바닥 타일을 깔아 보고 틈과 튀는 이음새를 찾아요. --from square는 네모 무늬로 꼭 맞는 마름모 타일을 만들어요
       --cover 4는 무늬 한 장이 4×4칸을 덮는 큰 타일을 만들어요. --mend는 무늬의 양 끝을 섞어 잇고,
       --patch는 구석의 표시 같은 얼룩을 덮어요. 꽃이나 돌을 일부러 그린 무늬에는 --patch를 붙이지 마세요

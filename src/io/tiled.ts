@@ -5,7 +5,8 @@ import * as zlib from 'node:zlib';
 import { naturalZPx, toScreen, toTile, type Grid, type Vec3 } from '../core/coords.ts';
 import { lookAt } from '../core/look.ts';
 import { bounds, type Box } from '../core/occlude.ts';
-import { newImage, PngError, readPng, type Image } from './png.ts';
+import { newImage, type Image } from './png.ts';
+import { ImageError, readImage } from './image.ts';
 import { InputError, loadScene, type Scene, type SceneObject } from './scene.ts';
 
 export interface TiledObject { id: string; /** 지도 파일의 물체 번호 */ number: number; layer: string; /** 그려지는 순서대로 센 층의 번호 */ layerIndex: number }
@@ -66,7 +67,7 @@ export function loadTiled(file: string, raw: any): TiledScene {
     if (get('boxes') !== undefined) { let v: any; try { v = JSON.parse(String(get('boxes'))); } catch { /* 아래에서 알려요 */ } if (Array.isArray(v) && v.length && v.every((b: any) => [b?.from, b?.size].every(q => Array.isArray(q) && q.length === 3 && q.every(Number.isFinite)) && b.size[0] > 0 && b.size[1] > 0 && b.size[2] >= 0)) boxes = v.map((b: any) => ({ lo: b.from, hi: b.from.map((f: number, k: number) => f + b.size[k]) })); else { bad.push(`${who}의 boxes는 [{"from":[0,0,0],"size":[2,1,1.5]}]처럼 상자 목록이어야 해요`); return; } }
     else if (get('footprint') !== undefined) { const v = numbers(get('footprint')); if (v?.length === 3 && v[0] > 0 && v[1] > 0 && v[2] >= 0) boxes = [{ lo: [0, 0, 0], hi: v as Vec3 }]; else { bad.push(`${who}의 footprint는 "4x1x2"처럼 가로x세로x높이 칸 수여야 해요 (지금 "${get('footprint')}")`); return; } }
     if (!boxes) { bad.push(`${who}에 footprint가 없어요. 물체나 타일의 속성에 footprint를 문자열로 더하고 "4x1x2"처럼 가로x세로x높이 칸 수를 적어 주세요`); return; }
-    let image: Image; try { image = tile.image(); } catch (e: any) { bad.push(`${who}의 그림 ${relative(dir, tile.path)}: ${e instanceof PngError ? e.message : e.code === 'ENOENT' ? '파일이 없어요' : `읽지 못했어요 (${e.code ?? e.message})`}`); return; }
+    let image: Image; try { image = tile.image(); } catch (e: any) { bad.push(`${who}의 그림 ${relative(dir, tile.path)}: ${e instanceof ImageError ? e.message : e.code === 'ENOENT' ? '파일이 없어요' : `읽지 못했어요 (${e.code ?? e.message})`}`); return; }
     const all = bounds(boxes), w = all.hi[0] - all.lo[0], d = all.hi[1] - all.lo[1]; let anchor: [number, number];
     if (get('anchor') !== undefined) { const v = numbers(get('anchor')); if (v?.length !== 2) { bad.push(`${who}의 anchor는 "96,140"처럼 앞 꼭짓점의 픽셀 두 개여야 해요 (지금 "${get('anchor')}")`); return; } anchor = v as [number, number]; }
     else { const why = whyAnchor(image, w, d); if (why) { const seen = lookAt(image, W, H, 'floor').anchor; bad.push(`${who}에 anchor가 없어요. ${why} 앞 꼭짓점이 그림의 몇 번째 픽셀인지 anchor 속성에 "96,140"처럼 적어 주세요${seen ? ` (재 보니 "${Math.round(seen[0])},${Math.round(seen[1])}"쯤이에요)` : ''}`); return; } anchor = [image.width / 2, image.height]; }
@@ -109,7 +110,7 @@ function tileSet(t: any, dir: string, assets: string[], bad: string[]): TileSet 
     const path = resolve(dir, t.source); base = dirname(path); assets.push(path);
     try { const text = readFileSync(path, 'utf8'); set = /^\s*</.test(text.replace(/^\uFEFF/, '')) ? parseTsx(text) : JSON.parse(text.replace(/^\uFEFF/, '')); } catch (e: any) { bad.push(`타일셋 ${t.source}을(를) 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.message})`}`); return none; }
   }
-  const files = new Map<string, Image>(), read = (f: string): Image => { const path = resolve(base, f); let im = files.get(path); if (!im) files.set(path, (im = readPng(path))); return im; };
+  const files = new Map<string, Image>(), read = (f: string): Image => { const path = resolve(base, f); let im = files.get(path); if (!im) files.set(path, (im = readImage(path))); return im; };
   const list = new Map<number, any>((set.tiles ?? []).map((q: any) => [q.id, q])); if (set.image) assets.push(resolve(base, set.image)); for (const q of list.values()) if (q.image) assets.push(resolve(base, q.image));
   return {
     first: t.firstgid, offset: [set.tileoffset?.x ?? 0, set.tileoffset?.y ?? 0], align: set.objectalignment ?? 'unspecified',

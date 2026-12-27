@@ -6,7 +6,8 @@ import { checkFloor, findSpots, fromSquare, insideTile, lay, mendSeams, patchSpo
 import { lookAt } from '../core/look.ts';
 import type { Pixels } from '../core/outline.ts';
 import { textWidth, writeText } from '../io/font.ts';
-import { newImage, PngError, readPng, writePng, type Image } from '../io/png.ts';
+import { newImage, writePng, type Image } from '../io/png.ts';
+import { ImageError, readImage } from '../io/image.ts';
 import { InputError } from '../io/scene.ts';
 import type { Outcome } from '../report.ts';
 import { real } from './look.ts';
@@ -18,7 +19,7 @@ const PATCH_SIDE = 1 / 4;
 
 export function floorCommand(file: string, out: string | null, o: FloorOptions): Outcome {
   const bad: string[] = [], view = (o.view ?? 'diamond') as View; let src: Image | null = null, W = 64, H = 32, N = 1;
-  try { src = readPng(file); } catch (e: any) { bad.push(e instanceof PngError ? `${file}: ${e.message}` : `${file}: 파일을 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.code ?? e.message})`}`); }
+  try { src = readImage(file); } catch (e: any) { bad.push(e instanceof ImageError ? `${file}: ${e.message}` : `${file}: 파일을 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.code ?? e.message})`}`); }
   if (!['diamond', 'square'].includes(view)) bad.push(`--view는 diamond나 square여야 해요 (지금 "${view}")`); if (o.from && o.from !== 'square') bad.push(`--from은 square만 쓸 수 있어요 (지금 "${o.from}")`);
   if (o.tile) { const m = /^(\d+)[x×,](\d+)$/i.exec(o.tile); if (m && +m[1] > 0 && +m[2] > 0) { W = +m[1]; H = +m[2]; } else bad.push(`--tile은 64x32처럼 픽셀 수로 적어 주세요 (지금 "${o.tile}")`); }
   else if (src && !o.from) { W = src.width; H = view === 'diamond' ? Math.round(src.width / 2) : src.height; }
@@ -29,7 +30,7 @@ export function floorCommand(file: string, out: string | null, o: FloorOptions):
   if (W * N * H * N > 4_000_000) bad.push(N > 1 ? `만들 타일이 ${W * N}×${H * N}px이라 너무 커요. --cover나 --tile을 줄여 주세요` : `바닥 한 칸이 ${W}×${H}px이라 너무 커요`);
   if (bad.length || !src) throw new InputError(bad);
 
-  const text: string[] = [], notes: string[] = [], files: string[] = [], name = basename(file).replace(/\.png$/i, ''); let img: Pixels = src, made: string | null = null;
+  const text: string[] = [], notes: string[] = [], files: string[] = [], name = basename(file).replace(/\.(png|webp)$/i, ''); let img: Pixels = src, made: string | null = null;
   // 네모 무늬: 얼룩과 이음새를 보고, --patch면 얼룩을 덮고 --mend면 양 끝을 이은 뒤에 타일을 만들어요 (검수 P37, P38)
   // 얼룩 기준(MAD의 5배)은 출처가 없는 임시 값이라 알림에만 쓰고 판정에는 쓰지 않아요. 덮는 것도 일부러 그린 꽃이나 돌을 지울 수 있어서 --patch를 적었을 때만 해요 (검수 4, 5)
   let pattern: Pixels = src, spots: Spot[] = [], mended: string | null = null; const did: string[] = [], n1 = (v: number) => +v.toFixed(1), TW = W * N, TH = H * N; let mendJson: object | null = null;
