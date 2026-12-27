@@ -8,7 +8,7 @@ import { lookCommand } from '../src/commands/look.ts';
 import { naturalZPx } from '../src/core/coords.ts';
 import { feetOf, lookFigure, makeFigure, type FigureLook } from '../src/core/figure.ts';
 import { InputError } from '../src/io/scene.ts';
-import { blank, writePng } from './materials/canvas.mjs';
+import { blank, blit, writePng } from './materials/canvas.mjs';
 import { drawMan, makeCam, scene } from './materials/figure.mjs';
 import { barrelFaces, over, shot } from './materials/shapes.mjs';
 
@@ -122,4 +122,17 @@ test('네모 타일 시점 P44 틀린 예: --kind 없이 네모 타일 시점 �
   const dir = mkdtempSync(join(tmpdir(), 'sq-figure3-')), m = manSquare(), file = join(dir, 'hero.png'); writePng(file, m.img);
   const r = lookCommand([file], null, { view: 'square', tile: `${SW}x${SH}` }); assert.equal(r.verdict, '판정 못 함'); assert.match(r.text[0], /--kind figure/);
   assert.throws(() => lookCommand([file], null, { kind: 'figure', view: 'square', tile: `${SW}x${SH}`, feet: '9999,10' }), (e: any) => e instanceof InputError && /그림.*밖/.test(e.message));
+});
+
+// ---- 한 장에 조각이 여럿인 아틀라스(스프라이트 시트) (2026-12-27 3라운드) ----
+test('P45 아틀라스: 크기가 비슷한 조각이 여럿이면 한 물체로 재지 않고 판정 못 함이며 조각을 잘라 넣으라고 해요', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'atlas-')), m = man();
+  // 2×2로 늘어놓은 네 조각 (게임 아틀라스처럼)
+  const sheet = blank(m.img.width * 2, m.img.height * 2); for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) blit(sheet, m.img, i * m.img.width, j * m.img.height);
+  const file = join(dir, 'sheet.png'); writePng(file, sheet);
+  const r = lookCommand([file], null, { kind: 'figure', tile: '64x32' }); assert.equal(r.verdict, '판정 못 함', r.text.join('\n')); assert.match(r.text[0], /조각이 4개/); assert.match(r.text[0], /아틀라스.*잘라/);
+  assert.match(r.text[0], /100% 크기/);
+  // 틀린 예: 떨어진 조각이 하나뿐이면(조각 둘) 아틀라스로 보지 않아요
+  const two = blank(m.img.width * 2, m.img.height); blit(two, m.img, 0, 0); blit(two, m.img, m.img.width, 0); const tf = join(dir, 'two.png'); writePng(tf, two);
+  assert.doesNotMatch(lookCommand([tf], null, { kind: 'figure', tile: '64x32' }).text.join('\n'), /아틀라스/);
 });

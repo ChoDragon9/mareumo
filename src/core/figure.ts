@@ -10,6 +10,8 @@ import { areaScale, cutOut, emptyHoles, trim, type Dropped, type Sprite } from '
 const FEET_BAND = 0.15;
 /** 밑동이 하나일 때 폭을 잴 높이: 그림 키의 아래 4% */
 const BASE_BAND = 0.04;
+/** 남긴 물체와 견줘 이 비율 이상인 떨어진 조각이 둘 이상이면 아틀라스(스프라이트 시트)로 봐요. 출처가 없는 임시 값이에요 */
+const SHEET_SHARE = 0.25;
 
 export interface FigureLook {
   background: LookResult['background'];
@@ -53,6 +55,9 @@ export function lookFigure(img: Pixels, o: { feet?: [number, number]; holes?: 'e
   let main = 1; for (let i = 2; i < parts.length; i++) if (parts[i].n > parts[main].n) main = i;
   const m = parts[main], slack = 2, keep = parts.map((p, i) => i === main || (i > 0 && p.x0 <= m.x1 + slack && p.x1 >= m.x0 - slack && p.y0 <= m.y1 + slack && p.y1 >= m.y0 - slack));
   const dropped = parts.flatMap((p, i): Dropped[] => (i && !keep[i] ? [{ at: [p.x0, p.y0, p.x1 - p.x0 + 1, p.y1 - p.y0 + 1], pixels: p.n }] : [])).sort((a, b) => b.pixels - a.pixels);
+  // 한 장에 크기가 비슷한 덩어리가 여럿이면 아틀라스(스프라이트 시트)라 한 물체로 잴 수 없어요. 작은 표시(워터마크)는 25%(임시)보다 훨씬 작아서 걸리지 않아요
+  const kept = parts.reduce((a, p, i) => a + (keep[i] ? p.n : 0), 0), big = dropped.filter(d => d.pixels >= kept * SHEET_SHARE);
+  if (big.length >= 2) return `한 장에 크기가 비슷한 조각이 ${big.length + 1}개 있어요 (가장 큰 조각이 남긴 것의 ${Math.round(big[0].pixels / Math.max(1, kept) * 100)}% 크기예요). 아틀라스(스프라이트 시트)면 조각을 하나씩 잘라 넣어 주세요. 한 물체인데 멀리 떨어진 부분이 있으면 그 조각을 지우거나 이어 그려 주세요`;
   for (let i = 0; i < w * h; i++) if (on[i] && !keep[label[i]]) on[i] = 0;
   const holes = emptyHoles(img, on, color, o.holes, m.x1 - m.x0 + 1);
 
