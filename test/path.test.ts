@@ -67,7 +67,7 @@ test('사6 걸리는 모서리: 안쪽으로 꺾인 모서리가 몸 반지름 �
   assert.equal(r.unreachable.length, 0, JSON.stringify(r.unreachable));
   assert.ok(r.snags.length >= 1, JSON.stringify(r));
   assert.ok(r.snags.some(s => Math.hypot(s.at[0] - 100, s.at[1] - 30) <= 16), JSON.stringify(r.snags));
-  assert.ok(r.snags[0].angle >= 60 && r.snags[0].angle <= 160);
+  assert.ok(r.snags[0].angle >= 55 && r.snags[0].angle <= 138);
   assert.equal(checkPath(base({})).report.snags.length, 0);
 });
 

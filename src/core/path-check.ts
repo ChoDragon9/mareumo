@@ -182,10 +182,11 @@ export function checkPath(inp: PathInput): { report: PathReport; grid: { cols: n
   }
   // ---- 걸리는 모서리: 가장자리 가까이에서 막힌 각도가 60~150도로 좁게 트인 자리 (곧은 벽 180도, 막힌 막다른 곳 270도, 길목 180도와 갈라요) ----
   const snags: Snag[] = [], snagR = radius > 0 ? radius : step * 2, rayLen = Math.max(radius * 6 + step * 4, step * 16), rays = 24, rayStep = Math.max(step / 2, 1), rayHit = Math.ceil(rayLen / rayStep);
-  const sectorAt = (gx: number, gy: number): number => {
-    const cx = (gx + 0.5) * step, cy = (gy + 0.5) * step, hit = new Uint8Array(rays);
-    for (let k = 0; k < rays; k++) { const a = k / rays * Math.PI * 2; for (let m = 1; m <= rayHit; m++) { const x = cx + Math.cos(a) * m * rayStep, y = cy + Math.sin(a) * m * rayStep, ix = Math.floor(x / step), iy = Math.floor(y / step); if (ix < 0 || iy < 0 || ix >= cols || iy >= rows || !walkGround[iy * cols + ix]) { hit[k] = 1; break; } } }
-    let best = 0; for (let k = 0; k < rays; k++) { if (!hit[k] || (k > 0 && hit[k - 1] && !(k === 0)) ) { /* 시작점은 아래에서 모든 k를 돌며 이어 붙여요 */ } }
+  // 수 길이를 가장자리까지 거리의 10배로 잡아요. 곧은 벽은 168도 넘게, 튀어나온 모서리는 90도 안팎으로 보여서 둘을 갈라요
+  const sectorAt = (gx: number, gy: number, cl: number): number => {
+    const cx = (gx + 0.5) * step, cy = (gy + 0.5) * step, hit = new Uint8Array(rays), L = Math.min(260, Math.max(step * 4, cl * 10 + step)), n = Math.ceil(L / rayStep);
+    for (let k = 0; k < rays; k++) { const a = k / rays * Math.PI * 2; for (let m = 1; m <= n; m++) { const x = cx + Math.cos(a) * m * rayStep, y = cy + Math.sin(a) * m * rayStep, ix = Math.floor(x / step), iy = Math.floor(y / step); if (ix < 0 || iy < 0 || ix >= cols || iy >= rows || !walkGround[iy * cols + ix]) { hit[k] = 1; break; } } }
+    let best = 0;
     for (let k = 0; k < rays; k++) { if (hit[k] && !hit[(k + rays - 1) % rays]) { let len = 0; while (len < rays && hit[(k + len) % rays]) len++; best = Math.max(best, len); } }
     return best / rays * 360;
   };
@@ -195,7 +196,7 @@ export function checkPath(inp: PathInput): { report: PathReport; grid: { cols: n
   for (let i = 0; i < N; i++) clearWG[i] = walkGround[i] ? (dtWG[i] - 0.5) * step : 0;
   if (radius > 0 || step > 0) for (let gy = 0; gy < rows; gy++) for (let gx = 0; gx < cols; gx++) {
     const i = gy * cols + gx; if (comp[i] !== 1 || clearWG[i] > radius * 0.75 + step) continue;
-    const sec = sectorAt(gx, gy); if (sec < 60 || sec > 160) continue;
+    const sec = sectorAt(gx, gy, clearWG[i]); if (sec < 55 || sec > 138) continue;
     snagRaw.push({ at: [(gx + 0.5) * step, (gy + 0.5) * step], blocked: +(sec / 360).toFixed(2), gx, gy, clear: clearWG[i] });
   }
   // 가까운 모서리(3칸 안)는 가장 막힌 곳 하나로 합쳐요
