@@ -5,6 +5,8 @@ import { guideCommand } from './commands/guide.ts';
 import { lookCommand, real } from './commands/look.ts';
 import { mapCommand } from './commands/map.ts';
 import { orderCommand } from './commands/order.ts';
+import { pathCommand } from './commands/path.ts';
+import { moveCommand } from './commands/move.ts';
 import { TooBig } from './core/order-check.ts';
 import { InputError } from './io/scene.ts';
 import { EXIT, type Outcome } from './report.ts';
@@ -25,6 +27,14 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
       --sprite는 배경을 빼고, 준 칸 수에 맞게 줄이고, 여백을 자른 게임용 그림을 만들어요
       --kind figure는 사람, 나무, 통처럼 세워 두는 그림이에요. 각도는 재지 않고, 발이 닿은 자리와 키를 맞춰요 (네모 타일 시점에서도 돼요: --view square).
       이때 --footprint는 몸 상자의 가로x세로x키(0.5x0.5x1.25)이고, --feet는 발이 닿은 자리(원본 그림의 픽셀)예요
+      --kind painted는 타일 격자가 없는 일러스트 그림 배경을 진단해요(판정 못 함으로 멈추지 않아요): 밝기 범위, 글자 대비(WCAG),
+      지평선, 색온도, 주인공 읽기와 덮어 그린 그림. --safe x0,y0,x1,y1(글자 띠), --subject x0,y0,x1,y1(주인공 자리)는 그림 비율 0~1이에요
+  mareumo path <길.json> [--out 폴더] [--json]
+      그림(px) 위에서 걸을 수 있는 도형 합집합(rect·polygon·circle·capsule·stair)과 막는 원(blockers)을 받아,
+      갇힌 섬·좁은 길목·걸리는 모서리를 찾고 장면 그림 위에 반투명 덮개(path.png)를 그려요
+  mareumo move <움직임.json> [--out 폴더] [--json]
+      여덟 방향 그림(N·NE·E·SE·S·SW·W·NW)의 방향 ↔ 움직임 벡터, 좌우 뒤집기 짝, 크기·발 기준선,
+      걷는 속도(px/s)와 그림 프레임(fps×보폭)이 맞는지 재요
   mareumo floor <타일(PNG·WebP)> [--tile 64x32] [--view diamond|square] [--from square [--cover 4] [--mend] [--patch]] [--out 폴더]
       바닥 타일을 깔아 보고 틈과 튀는 이음새를 찾아요. --from square는 네모 무늬로 꼭 맞는 마름모 타일을 만들어요
       --cover 4는 무늬 한 장이 4×4칸을 덮는 큰 타일을 만들어요. --mend는 무늬의 양 끝을 섞어 잇고,
@@ -43,8 +53,10 @@ const HELP = `mareumo: 탑다운 쿼터뷰 2D 게임의 그림과 지도가 맞�
 type Command = (files: string[], out: string | null, opts: Record<string, string>) => Outcome;
 const COMMANDS: Record<string, { run: Command; needs: string; options: string[]; /** 값 없이 쓰는 옵션 */ flags?: string[]; many?: boolean }> = {
   order: { run: ([f], o) => orderCommand(f, o), needs: '장면 파일이나 Tiled 지도', options: [] },
-  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes', 'feet'], many: true },
+  look: { run: lookCommand, needs: '그림 파일', options: ['tile', 'scene', 'kind', 'view', 'fix', 'save', 'sprite', 'footprint', 'holes', 'feet', 'subject', 'safe'], many: true },
   map: { run: ([f], o, v) => mapCommand(f, o, v), needs: '장면 파일', options: ['hiders'] },
+  path: { run: ([f], o) => pathCommand(f, o), needs: '길 파일', options: [] },
+  move: { run: ([f], o) => moveCommand(f, o), needs: '움직임 파일', options: [] },
   floor: { run: ([f], o, v) => floorCommand(f, o, v), needs: '타일 그림', options: ['tile', 'view', 'from', 'cover'], flags: ['mend', 'patch'] },
   guide: { run: (_, o, v) => guideCommand(o, v), needs: '', options: ['footprint', 'tile', 'walker'] },
   game: { run: (_, o) => gameCommand(o), needs: '', options: [] },

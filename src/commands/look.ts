@@ -12,8 +12,9 @@ import { writePng, type Image } from '../io/png.ts';
 import { ImageError, readImage } from '../io/image.ts';
 import { InputError, loadScene } from '../io/scene.ts';
 import { list, type Outcome, type Verdict } from '../report.ts';
+import { paintedCommand } from './painted.ts';
 
-export interface LookOptions { tile?: string; scene?: string; kind?: string; view?: string; fix?: string; save?: string; sprite?: string; footprint?: string; holes?: string; feet?: string }
+export interface LookOptions { tile?: string; scene?: string; kind?: string; view?: string; fix?: string; save?: string; sprite?: string; footprint?: string; holes?: string; feet?: string; subject?: string; safe?: string }
 
 /** make는 시험에서 줄인 그림의 검사 결과를 바꿔 넣을 때만 써요. 줄이기가 바닥선을 망가뜨리는 그림은 일부러 만들 수 없어서예요 */
 export function lookCommand(files: string[], out: string | null, o: LookOptions, make: typeof spriteOne = spriteOne): Outcome {
@@ -21,7 +22,8 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
   if (o.scene) { const s = loadScene(o.scene).grid; W = s.W; H = s.H; zPx = s.zPx; view = o.view ?? s.view; }
   else if (o.tile) { const m = /^(\d+(?:\.\d+)?)[x×,](\d+(?:\.\d+)?)$/i.exec(o.tile); if (m && +m[1] > 0 && +m[2] > 0) { W = +m[1]; H = +m[2]; } else bad.push(`--tile은 64x32처럼 적어 주세요 (지금 "${o.tile}")`); } else assumed = true;
   if (!['diamond', 'square'].includes(view)) bad.push(`--view는 diamond나 square여야 해요 (지금 "${view}")`);
-  if (o.kind && !['object', 'floor', 'figure'].includes(o.kind)) bad.push(`--kind는 object(물체), floor(바닥 타일), figure(사람, 나무, 통처럼 세워 두는 그림) 가운데 하나여야 해요 (지금 "${o.kind}")`);
+  if (o.kind && !['object', 'floor', 'figure', 'painted'].includes(o.kind)) bad.push(`--kind는 object(물체), floor(바닥 타일), figure(사람, 나무, 통처럼 세워 두는 그림), painted(일러스트 그림 배경) 가운데 하나여야 해요 (지금 "${o.kind}")`);
+  if (o.kind === 'painted' && (o.fix || o.sprite || o.save || o.save || o.scene)) bad.push('--kind painted는 그림 배경 진단이라 --fix, --sprite, --save, --scene과 함께 쓸 수 없어요');
   const figure = o.kind === 'figure', feet = o.feet === undefined ? undefined : /^\d+(?:\.\d+)?,\d+(?:\.\d+)?$/.test(o.feet) ? o.feet.split(',').map(Number) as [number, number] : null;
   if (o.feet !== undefined && !figure) bad.push('--feet는 --kind figure와 함께 써요'); else if (feet === null) bad.push(`--feet는 발이 닿은 자리를 원본 그림의 픽셀로 "512,930"처럼 적어 주세요 (지금 "${o.feet}")`); else if (feet && files.length > 1) bad.push('--feet는 그림이 한 장일 때만 쓸 수 있어요. 그림마다 발 자리가 달라요');
   if (figure && o.fix) bad.push('--fix는 --kind figure와 함께 쓸 수 없어요. 세워 두는 그림은 각도를 재지 않아서 고칠 것이 없어요');
@@ -34,6 +36,7 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
   if (inputs.size < files.length) files = files.filter((f, i) => files.findIndex(g => real(g) === real(f)) === i);
   for (const file of files) try { images.push({ file, image: readImage(file) }); } catch (e: any) { bad.push(e instanceof ImageError ? `${file}: ${e.message}` : `${file}: 파일을 읽지 못했어요${e.code === 'ENOENT' ? ' (파일이 없어요)' : ` (${e.code ?? e.message})`}`); }
   if (bad.length) throw new InputError(bad);
+  if (o.kind === 'painted') return paintedCommand(images, files, out, o);
   // 높이 한 칸의 픽셀은 투영에서 구해요. 네모 타일 시점에서 가로와 세로가 같거나 세로가 더 길면 바로 위에서 내려다보는 각도라 구할 수 없어서, Hpx로 봐요 (장면의 zPx 안내와 같아요)
   const natural = zPx || naturalZPx(view as View, W, H), zFallback = !(natural > 1e-9); zPx = zFallback ? H : natural;
   const theta = slopeOf(W, H) * 180 / Math.PI, pitch = pitchOf(W, H) * 180 / Math.PI;
@@ -60,6 +63,7 @@ export function lookCommand(files: string[], out: string | null, o: LookOptions,
     if (r.why) lines.push(`까닭: ${r.why}. ${r.whyNote}`);
     if (r.anchor && r.cells) lines.push(`기준점(anchor): [${r.anchor.map(v => +v.toFixed(1)).join(', ')}], 지금 크기 그대로면 바닥 ${r.cells.map(v => v.toFixed(2)).join(' × ')}칸${sprites.get(file)?.sprite ? '' : heightText(r, zPx)}`);
     if (r.verdict === '판정 못 함' && !r.left && !r.right && r.background !== 'unknown') lines.push('알림: 사람, 나무, 통처럼 세워 두는 그림이면 --kind figure로 다시 돌려 주세요. 각도는 재지 않고 발 자리와 키를 맞춰요');
+    if (r.verdict === '판정 못 함' && r.background === 'unknown') lines.push('알림: 타일 격자가 없는 일러스트 그림 배경이면 --kind painted로 진단해 보세요. 밝기·글자 대비·지평선·색온도·주인공 읽기를 재요');
     else if (r.oneSided) lines.push('알림: 얇은 벽이 아니라 사람, 나무, 통처럼 세워 두는 그림이면 --kind figure로 다시 돌려 주세요');
     if (r.wider) lines.push(`알림: 그림이 잰 바닥보다 옆으로 ${Math.round(r.wider * 100)}% 넓어요. 아치문이나 탁자처럼 바닥에 닿는 곳이 여럿이면 앞쪽만 잰 거라, 칸 수를 직접 봐 주세요`);
     if (['왼쪽', '오른쪽', '아래'].every(t => r.touches.includes(t as '왼쪽')) && !r.tight && o.kind !== 'floor') lines.push('알림: 바닥 타일이면 --kind floor로 다시 재 주세요');
